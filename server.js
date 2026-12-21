@@ -669,7 +669,7 @@ function connect(ws, session) {
       }
       case 'clear': changed = p.clear(); break;
       case 'remove': changed = p.remove(msg.id); break;
-      case 'up': changed = p.moveUp(msg.id); break;
+      case 'move': changed = p.move(msg.id, msg.before ?? null); break;
       case 'play-now': {
         const t = p.queue.find((x) => x.id === msg.id);
         if (t) await atMost(4000, complete(room, t));

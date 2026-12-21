@@ -45,3 +45,16 @@ test('playlist : ordre gardé, plafond, et titre choisi à la main en premier', 
   assert.ok(p.add(track('!')), 'il reste de la place à la main'); assert.equal(p.queue[2].title, '!');
   assert.equal(p.clear(), true); assert.equal(p.queue.length, 0); assert.equal(p.current.title, 'a');
 });
+test('changer l’ordre : devant un titre, à la fin, et sans effet si la file a changé', () => {
+  const { p } = setup();
+  const titles = () => p.queue.map((t) => t.title).join('');
+  const id = (x) => p.queue.find((t) => t.title === x).id;
+  p.addList(['0', 'a', 'b', 'c', 'd'].map(track), 'x');
+  assert.equal(p.move(id('c'), id('a')), true); assert.equal(titles(), 'cabd');
+  assert.equal(p.move(id('c'), null), true); assert.equal(titles(), 'abdc');
+  assert.equal(p.move(id('a'), id('d')), true); assert.equal(titles(), 'badc');
+  for (const [x, y] of [[id('b'), id('a')], [id('b'), id('b')], [id('b'), 'zz'], ['zz', id('b')], [undefined, null], [id('c'), null]]) assert.equal(p.move(x, y), false);
+  assert.equal(titles(), 'badc');
+  p.clear(); p.addList(['e', 'f'].map(track), 'x'); p.move(id('f'), id('e'));
+  p.add(track('g')); assert.equal(titles(), 'fge', 'ajout à la main après le titre remonté');
+});

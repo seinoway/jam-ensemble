@@ -332,15 +332,116 @@ function renderQueue() {
   if (count <= QUEUE_SHORT) wholeQueue = false;
   $('queue-more').hidden = count <= QUEUE_SHORT;
   $('queue-more').textContent = wholeQueue ? 'Réduire' : `Voir les ${count - QUEUE_SHORT} autres`;
-  $('queue').replaceChildren(...state.queue.slice(0, wholeQueue ? count : QUEUE_SHORT).map((t) => {
+  const focused = document.activeElement?.closest?.('#queue button')?.dataset;
+  const shown = state.queue.slice(0, wholeQueue ? count : QUEUE_SHORT);
+  $('queue').replaceChildren(...shown.map((t, i) => {
     const missing = [...used].filter((s) => t.missing?.includes(s)).map((s) => SERVICE_NAMES[s]);
-    return el('li', {}, cover(t),
+    const act = (name, label, onclick, disabled = false) => {
+      const b = el('button', { className: 'icon', ariaLabel: `${label} : ${t.title}`, title: label, disabled, onclick }, icon(ICONS[name]));
+      Object.assign(b.dataset, { id: t.id, act: name });
+      return b;
+    };
+    const row = el('li', {}, grip(t.id), cover(t),
       el('div', {}, el('strong', { textContent: t.title }), el('span', { textContent: `${t.artist}, ajouté par ${t.addedBy}` }),
         missing.length ? el('span', { className: 'missing', textContent: `Introuvable sur ${missing.join(' et ')}` }) : null),
       el('div', { className: 'acts' },
-        el('button', { className: 'quiet', textContent: 'Lire', ariaLabel: `Lire ${t.title} maintenant`, onclick: () => send({ type: 'play-now', id: t.id }) }),
-        el('button', { className: 'quiet', textContent: 'Retirer', ariaLabel: `Retirer ${t.title}`, onclick: () => send({ type: 'remove', id: t.id }) })));
+        act('up', 'Monter', () => moveTrack(t.id, state.queue[i - 1]?.id ?? null), i === 0),
+        act('down', 'Descendre', () => moveTrack(t.id, state.queue[i + 2]?.id ?? null), i === count - 1),
+        act('play', 'Lire maintenant', () => send({ type: 'play-now', id: t.id })),
+        act('remove', 'Retirer', () => send({ type: 'remove', id: t.id }))));
+    row.dataset.id = t.id;
+    return row;
   }));
+  // La liste vient d'être refaite : le bouton utilisé garde le focus.
+  if (focused?.id) {
+    const mine = [...$('queue').querySelectorAll('button')].filter((b) => b.dataset.id === focused.id && !b.disabled);
+    (mine.find((b) => b.dataset.act === focused.act) ?? mine[0])?.focus();
+  }
+}
+
+const ICONS = {
+  up: 'M12 19V5M5.5 11.5 12 5l6.5 6.5', down: 'M12 5v14M5.5 12.5 12 19l6.5-6.5',
+  play: 'M7.5 5v14l11-7z', remove: 'M6 6l12 12M18 6 6 18', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+};
+function icon(d) {
+  const make = (tag, attrs) => {
+    const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+  const svg = make('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  svg.append(make('path', { d }));
+  return svg;
+}
+
+// ---------- Ordre de la file ----------
+
+// `before` : titre devant lequel on se place, null pour la fin. L'écran change
+// tout de suite, le serveur confirme ensuite à tout le monde.
+function moveTrack(id, before) {
+  const item = state.queue.find((t) => t.id === id);
+  const rest = state.queue.filter((t) => t !== item);
+  const to = before === null ? rest.length : rest.findIndex((t) => t.id === before);
+  if (item && to >= 0) {
+    rest.splice(to, 0, item);
+    state.queue = rest;
+    send({ type: 'move', id, before });
+  }
+  queueKey = '';
+  render();
+}
+
+let sorting = null; // glissement en cours : la liste n'est pas refaite pendant ce temps
+function grip(id) {
+  const handle = el('span', { className: 'grip', title: 'Glisser pour changer l’ordre' }, icon(ICONS.grip));
+  handle.onpointerdown = (e) => {
+    if (sorting || e.button !== 0 || !e.isPrimary) return;
+    e.preventDefault();
+    const row = handle.closest('li');
+    const list = row.parentElement;
+    handle.setPointerCapture(e.pointerId);
+    row.classList.add('dragged');
+    let y = e.clientY;
+    const grab = y - row.getBoundingClientRect().top;
+    const follow = () => {
+      if (!sorting) return;
+      // Près du bord de l'écran, la page défile.
+      const edge = 70;
+      if (y < edge) scrollBy(0, (y - edge) / 5);
+      else if (y > innerHeight - edge) scrollBy(0, (y - innerHeight + edge) / 5);
+      row.style.transform = '';
+      const middle = y - grab + row.offsetHeight / 2;
+      const others = [...list.children].filter((x) => x !== row);
+      const next = others.find((x) => { const b = x.getBoundingClientRect(); return middle < b.top + b.height / 2; }) ?? null;
+      // Ce sont les autres qui bougent : une ligne détachée, même un instant,
+      // perdrait le doigt ou la souris.
+      const above = next ? next.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING : false;
+      while (row.nextElementSibling !== next) above ? row.after(row.previousElementSibling) : row.before(row.nextElementSibling);
+      row.style.transform = `translateY(${y - grab - row.getBoundingClientRect().top}px)`;
+      sorting = requestAnimationFrame(follow);
+    };
+    const end = (keep) => {
+      if (!sorting) return;
+      cancelAnimationFrame(sorting);
+      sorting = null;
+      handle.onpointermove = handle.onpointerup = handle.onpointercancel = null;
+      removeEventListener('keydown', escape);
+      // Lâché en bas d'une liste repliée : juste avant le premier titre caché.
+      const shown = new Set([...list.children].map((x) => x.dataset.id));
+      const last = state.queue.findLastIndex((t) => shown.has(t.id));
+      const before = row.nextElementSibling?.dataset.id ?? state.queue[last + 1]?.id ?? null;
+      const from = state.queue.findIndex((t) => t.id === id);
+      const moved = keep && (state.queue[from + 1]?.id ?? null) !== before;
+      moveTrack(moved ? id : null, before);
+    };
+    const escape = (k) => { if (k.key === 'Escape') end(false); };
+    handle.onpointermove = (m) => { y = m.clientY; };
+    handle.onpointerup = () => end(true);
+    handle.onpointercancel = () => end(false);
+    addEventListener('keydown', escape);
+    sorting = requestAnimationFrame(follow);
+  };
+  return handle;
 }
 
 let queueKey = '';
@@ -359,7 +460,7 @@ function render() {
   renderPeople();
   renderMe(me());
   const key = JSON.stringify([queue, members.map((m) => m.service)]);
-  if (key !== queueKey) { queueKey = key; renderQueue(); }
+  if (key !== queueKey && !sorting) { queueKey = key; renderQueue(); }
   document.title = t ? `${t.title}, ${t.artist}` : `Jam ${code}`;
 }
 
@@ -391,7 +492,7 @@ $('seek').onchange = (e) => {
   dragging = false;
   if (state.target.track) send({ type: 'seek', id: currentId(), ms: (e.target.value / 1000) * state.target.track.durationMs });
 };
-$('queue-more').onclick = () => { wholeQueue = !wholeQueue; renderQueue(); };
+$('queue-more').onclick = () => { if (sorting) return; wholeQueue = !wholeQueue; renderQueue(); };
 $('clear').onclick = () => {
   if (confirm(`Retirer les ${state.queue.length} titres à suivre, pour tout le monde ?`)) send({ type: 'clear' });
 };

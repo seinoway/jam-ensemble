@@ -229,12 +229,39 @@ try {
   await until('titre à la main en premier', async () => (await titles())[0] === 'Alors on danse');
   assert.equal(await lina.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'pas de débordement');
 
+  // Changer l'ordre : flèches, souris, doigt. Tout le monde voit le même ordre.
+  const order = (p) => p.locator('#queue strong').allTextContents().then((x) => x.join());
+  const same = async (label, wanted) => { await until(label, async () => (await order(page)) === wanted && (await order(lina)) === wanted); };
+  await same('départ', 'Alors on danse,One More Time,Papaoutai,Bande organisée,One More Time');
+  await page.click('#queue li:nth-child(3) [data-act=up]'); await page.keyboard.press('Enter'); // le focus suit le titre
+  await same('flèche haut', 'Papaoutai,Alors on danse,One More Time,Bande organisée,One More Time');
+  await page.click('#queue li:nth-child(1) [data-act=down]');
+  await same('flèche bas', 'Alors on danse,Papaoutai,One More Time,Bande organisée,One More Time');
+  const middle = async (p, n) => { const b = await p.locator(`#queue li:nth-child(${n}) .grip`).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  await page.locator('#queue li:nth-child(5)').scrollIntoViewIfNeeded();
+  const [x1, y1] = await middle(page, 4); const [, y2] = await middle(page, 1);
+  await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move(x1, (y1 + y2) / 2, { steps: 5 }); await page.mouse.move(x1, y2 - 8, { steps: 5 });
+  await wait(200); if (SHOTS) await page.screenshot({ path: `${SHOTS}/glisser.png` });
+  await page.mouse.up();
+  await same('souris', 'Bande organisée,Alors on danse,Papaoutai,One More Time,One More Time');
+  await page.mouse.move(...await middle(page, 1)); await page.mouse.down(); await page.mouse.move(x1, y1, { steps: 5 }); await wait(100);
+  await page.keyboard.press('Escape'); await page.mouse.up(); await wait(200);
+  await same('annulé', 'Bande organisée,Alors on danse,Papaoutai,One More Time,One More Time');
+  const cdp = await lina.context().newCDPSession(lina); await lina.locator('#queue li:nth-child(2)').scrollIntoViewIfNeeded();
+  const [tx, ty] = await middle(lina, 1); const [, ty2] = await middle(lina, 2); const scroll = await lina.evaluate(() => scrollY);
+  const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: tx, y }] });
+  await touch('touchStart', ty); for (let k = 1; k <= 6; k++) { await touch('touchMove', ty + ((ty2 + 8 - ty) * k) / 6); await wait(30); }
+  await wait(100); assert.equal(await lina.evaluate(() => scrollY), scroll, 'la page ne défile pas'); await touch('touchEnd');
+  await same('doigt', 'Alors on danse,Bande organisée,Papaoutai,One More Time,One More Time');
+  if (SHOTS) await lina.screenshot({ path: `${SHOTS}/ordre-mobile.png`, fullPage: true });
+  assert.equal(await lina.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'pas de débordement');
+
   // Compte Apple Music avec contrôle parental : on l'explique, et ça repart une fois levé.
   await page.click('#skip');
   await until('Geo entend un autre titre', async () => { const x = await apple(); return x.playing && x.q !== '904'; });
   await music.evaluate(() => { MusicKit.getInstance().restrictedEnabled = true; });
   await add(friends[0], 'Bande');
-  await page.click('#queue li:has-text("Bande organisée") button:has-text("Lire")');
+  await page.click('#queue li:has-text("Bande organisée") button[data-act=play]');
   await page.waitForSelector('#alert-text:has-text("Restrictions du contenu")', { timeout: 15000 });
   assert.match(await page.textContent('#people'), /titre explicite bloqué/);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/restriction.png` });

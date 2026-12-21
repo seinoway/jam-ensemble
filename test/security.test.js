@@ -121,7 +121,7 @@ test('en-têtes de protection présents', async () => {
 });
 test('messages absurdes : le serveur tient', async () => {
   const cookie = await newCookie(); const code = await newRoom(cookie); const ws = await join(cookie, code);
-  const types = ['service', 'status', 'offset', 'device', 'devices', 'add', 'remove', 'up', 'skip', 'seek', 'lookup-result', 'rejoin', 'play-now', 'hello', 'clock', '__proto__'];
+  const types = ['service', 'status', 'offset', 'device', 'devices', 'add', 'remove', 'move', 'skip', 'seek', 'lookup-result', 'rejoin', 'play-now', 'hello', 'clock', '__proto__'];
   for (const type of types) for (const v of [null, {}, [], 1e999, '__proto__']) ws.send(JSON.stringify({ type, id: v, ms: v, key: v, service: v, songs: v, status: v, driftMs: v }));
   for (const x of ['null', '[]', '1', '{', '"a"', '{"type":{}}']) ws.send(x);
   await wait(300);
