@@ -237,7 +237,8 @@ const ALERTS = {
   detached: 'Tu as mis pause ou changé de titre de ton côté.',
   'no-device': 'Ouvre Spotify et lance n’importe quel titre : le jam prend le relais.',
 };
-const RESTRICTED = 'Ton compte Apple Music bloque les titres explicites. Dans Apple Music : ton compte > Réglages > Contrôle parental, désactive « Restrictions du contenu », puis recharge l’onglet.';
+// Le lecteur d'Apple garde l'ancien réglage si un bloqueur l'empêche de relire le compte.
+const RESTRICTED = 'Apple Music bloque les titres explicites dans ce navigateur. Vérifie que « Restrictions du contenu » est désactivé (ton compte > Réglages). Si c’est déjà fait : coupe ton bloqueur de pub sur music.apple.com, efface les données de ce site, puis reconnecte-toi.';
 // Une extension d'avant la 1.3.1 ne sait pas reconnaître ce blocage : on le propose.
 const alertFor = (m) => (m.status === 'restricted' ? RESTRICTED
   : m.status === 'error' && m.service === 'apple' && state.target.track?.explicit ? `La lecture n’a pas démarré. Si Apple Music parle de restriction : ${RESTRICTED}`
