@@ -18,6 +18,12 @@ test('écarte live, remix, karaoké et homonymes', () => {
   assert.equal(bestMatch(w, [...bad, good]), good);
   assert.equal(bestMatch(w, bad), null);
 });
+test('« Original Mix » est la version d’origine, pas un remix', () => {
+  const original = t('Titre', 'Artiste', 200);
+  assert.equal(bestMatch(t('Titre (Original Mix)', 'Artiste', 200), [original]), original);
+  assert.equal(bestMatch(t('Titre - Original Mix', 'Artiste', 200), [t('Titre (Extended Mix)', 'Artiste', 200)]), null);
+  assert.deepEqual(versionTags('Titre (X Remix) [Original Mix]'), ['remix']);
+});
 test('« Live Forever » n’est pas pris pour un live', () => {
   assert.deepEqual(versionTags('Live Forever'), []);
   assert.deepEqual(versionTags('Live Forever - Live at Wembley'), ['live']);
