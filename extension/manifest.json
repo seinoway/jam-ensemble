@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Jam – lecteur Apple Music",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Laisse la page du jam piloter ton onglet Apple Music (lecture, pause, position).",
   "minimum_chrome_version": "116",
   "permissions": [
@@ -20,8 +20,7 @@
     {
       "matches": [
         "http://127.0.0.1/*",
-        "https://*.onrender.com/*",
-        "https://*.trycloudflare.com/*"
+        "https://jam-ensemble.onrender.com/*"
       ],
       "js": [
         "page.js"

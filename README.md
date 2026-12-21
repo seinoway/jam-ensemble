@@ -14,14 +14,14 @@
 ### 1. Mettre l'app en ligne
 
 1. Sur [render.com](https://render.com), crée un compte gratuit, puis **New > Blueprint** et choisis ce dépôt.
-2. Laisse `SPOTIFY_CLIENT_ID` vide pour l'instant, ou mets `a-remplir`. Note l'adresse obtenue, du type `https://jam-ensemble-xxxx.onrender.com`.
+2. Laisse `SPOTIFY_CLIENT_ID` vide pour l'instant, ou mets `a-remplir`. Note l'adresse obtenue, du type `https://jam-ensemble.onrender.com`.
 
 ### 2. Créer l'app Spotify (par un ami qui a Premium)
 
 Spotify exige que le propriétaire de l'app soit Premium : c'est donc à un de tes amis de le faire.
 
 1. Sur [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), **Create app**.
-2. **Redirect URI** : `https://TON-ADRESSE.onrender.com/auth/spotify/callback` (exactement, sans `/` à la fin).
+2. **Redirect URI** : `https://jam-ensemble.onrender.com/auth/spotify/callback` (exactement, sans `/` à la fin).
 3. Coche **Web API** et enregistre.
 4. Dans **User Management**, ajoute le nom et l'e-mail Spotify de l'autre ami (5 personnes maximum).
 5. Copie le **Client ID** et colle-le dans Render : **Environment > SPOTIFY_CLIENT_ID**. Le Client Secret ne sert pas : ne le partage pas.
@@ -34,7 +34,7 @@ Spotify exige que le propriétaire de l'app soit Premium : c'est donc à un de t
 4. Une fois ton jam ouvert, clique sur l'icône de l'extension Jam (menu puzzle en haut à droite) pour autoriser ton site. Elle refuse tous les autres.
 5. Connecte-toi sur [music.apple.com](https://music.apple.com) et laisse l'onglet ouvert.
 
-L'extension marche avec les adresses `onrender.com`, `trycloudflare.com` et `127.0.0.1`. Pour une autre adresse, ajoute-la dans `matches` de `extension/manifest.json`.
+L'extension marche seulement sur `jam-ensemble.onrender.com` et `127.0.0.1`. Pour une autre adresse, remplace-la dans `matches` de `extension/manifest.json`.
 
 ## Utilisation
 
