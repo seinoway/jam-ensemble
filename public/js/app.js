@@ -94,7 +94,7 @@ function onMessage(m) {
   }
   if (m.type === 'lookup') {
     const command = viaExtension ? extensionCommand : appleCommand;
-    return command('catalog', m.query).then((r) => send({ type: 'lookup-result', id: m.id, songs: r?.songs ?? [] }));
+    return command('catalog', m.query).then((r) => send({ type: 'lookup-result', id: m.id, songs: r?.songs ?? null }));
   }
   if (m.type === 'devices') return showDevices(m);
   if (m.type === 'apple-elsewhere') {

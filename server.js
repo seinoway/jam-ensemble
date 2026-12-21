@@ -134,7 +134,12 @@ function appleRemote(room, preferred) {
   return (query) => new Promise((done, fail) => {
     const id = nextLookup++;
     const timer = setTimeout(() => { m.lookups.delete(id); fail(new Error('délai')); }, 6000);
-    m.lookups.set(id, (songs) => { clearTimeout(timer); m.lookups.delete(id); done(songs); });
+    m.lookups.set(id, (songs) => {
+      clearTimeout(timer);
+      m.lookups.delete(id);
+      if (Array.isArray(songs)) done(songs);
+      else fail(new Error('recherche impossible')); // panne du navigateur, pas une liste vide
+    });
     send(m.appleSocket, { type: 'lookup', id, query });
   });
 }
@@ -219,12 +224,15 @@ async function setService(room, m, service) {
 // On ne cherche que le titre en cours et les prochains : une playlist entière
 // d'un coup ferait bloquer l'app par Spotify.
 const AHEAD = 5;
-const added = new WeakMap(); // titre -> { session, fails }
+const MAX_FAILS = 5; // pannes avant de déclarer un titre introuvable
+const RETRY_MS = 10e3; // attente après une panne, doublée à chaque fois
+const added = new WeakMap(); // titre -> { session, fails, retryAt }
 const servicesIn = (room) => new Set([...room.members.values()].map((m) => m.service).filter(Boolean));
 
 // Cherche `t` sur les services utilisés dans le jam. Renvoie true si on a appris
 // quelque chose. `t.missing` : services où le titre est vraiment introuvable.
 async function complete(room, t, session = added.get(t)?.session) {
+  if (Date.now() < (added.get(t)?.retryAt ?? 0)) return false;
   const by = session && room.members.get(session.id)?.session;
   let learned = false;
   for (const s of servicesIn(room)) {
@@ -237,7 +245,11 @@ async function complete(room, t, session = added.get(t)?.session) {
     } catch (e) {
       // Panne passagère : on réessaiera, sauf si elle se répète.
       const memo = added.get(t);
-      if (e.code === 'busy' || !memo || ++memo.fails < 3) continue;
+      if (e.code === 'busy' || !memo) continue;
+      if (++memo.fails < MAX_FAILS) {
+        memo.retryAt = Date.now() + RETRY_MS * 2 ** (memo.fails - 1);
+        continue;
+      }
     }
     if (!found && !t[s] && !t.missing?.includes(s)) t.missing = [...(t.missing ?? []), s];
     learned = true;
@@ -268,6 +280,8 @@ async function fill(room) {
 function searchAgain(room, service) {
   for (const t of [room.playback.current, ...room.playback.queue]) {
     if (t?.missing) t.missing = t.missing.filter((s) => s !== service);
+    const memo = t && added.get(t);
+    if (memo) memo.fails = memo.retryAt = 0;
   }
   fill(room).catch((e) => console.error('fill', e.message));
 }
