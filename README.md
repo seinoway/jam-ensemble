@@ -30,7 +30,7 @@ Sur ton ordinateur, ouvre le site et clique **Apple Music** : l'installation est
 
 1. Ouvre le site, clique **Apple Music** : ton jam est créé.
 2. Clique **Inviter** et envoie le lien. Tes amis touchent **Spotify** et acceptent.
-3. Ajoutez des titres. Si Spotify n'est pas détecté, il suffit de l'ouvrir et d'y lancer un titre.
+3. Ajoutez des titres : par recherche, par lien, ou depuis **Récents**, **Mes titres**, **Playlists** et **En cours** (le titre lancé dans ton app). Si Spotify n'est pas détecté, il suffit de l'ouvrir et d'y lancer un titre.
 
 Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouverts (le jam et Apple Music).
 
@@ -47,7 +47,7 @@ Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouver
 
 ## Sécurité
 
-- L'app ne voit aucun mot de passe. L'autorisation Spotify, limitée à la lecture, reste en mémoire et est effacée quand on clique **Quitter**, à la sortie du jam ou au redémarrage du serveur. Pour la retirer côté Spotify : [spotify.com/account/apps](https://www.spotify.com/account/apps).
+- L'app ne voit aucun mot de passe. L'autorisation Spotify permet de piloter la lecture et de consulter les titres et playlists, sans rien y modifier. Chacun ne voit que sa propre bibliothèque. Elle reste en mémoire et est effacée quand on clique **Quitter**, à la sortie du jam ou au redémarrage du serveur. Pour la retirer côté Spotify : [spotify.com/account/apps](https://www.spotify.com/account/apps).
 - Toute personne qui a le lien du jam peut y entrer et changer la musique : ne le publie pas. En cas d'intrus, le créateur l'exclut dans **Options** : le lien change et l'ancien ne marche plus.
 - Active la double authentification sur GitHub et Render : qui contrôle ces comptes contrôle l'app.
 - `node --test test/security.test.js` rejoue les attaques contre un serveur local.

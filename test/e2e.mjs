@@ -48,6 +48,9 @@ const spotify = http.createServer(async (req, res) => {
   if (url.pathname === '/me/player/play') { const b = JSON.parse(body); setTimeout(() => { u.s = { playing: true, pos: b.position_ms, at: Date.now(), uri: b.uris[0] }; }, u.latency); return out(204); }
   if (url.pathname === '/me/player/pause') { u.s = { ...u.s, pos: posOf(u), playing: false }; return out(204); }
   if (url.pathname === '/me/player/seek') { setTimeout(() => { u.s = { ...u.s, pos: Number(url.searchParams.get('position_ms')), at: Date.now() }; }, u.latency); return out(204); }
+  if (url.pathname === '/me/player/recently-played') return out(200, { items: [{ track: spTrack(1) }, { track: spTrack(1) }, { track: spTrack(2) }] });
+  if (url.pathname === '/me/playlists') return out(200, { items: [{ id: 'A'.repeat(22), name: 'Soirée' }], next: null });
+  if (url.pathname === `/playlists/${'A'.repeat(22)}/items`) return out(200, { items: [{ item: spTrack(4) }], next: null });
   if (url.pathname === '/search') {
     const q = url.searchParams.get('q').toLowerCase();
     return out(200, { tracks: { items: SONGS.map((s, i) => [s, i]).filter(([s]) => q === `isrc:${s[3].toLowerCase()}` || `${s[0]} ${s[1]}`.toLowerCase().includes(q)).map(([, i]) => spTrack(i)) } });
@@ -70,7 +73,13 @@ const appleSite = https.createServer({ key: readFileSync(join(tmp, 'k')), cert: 
     const w = ms => new Promise(r => setTimeout(r, ms));
     const mk = { isAuthorized: true, playbackState: 0, nowPlayingItem: null, _p: 0, _a: 0, _q: null,
       get currentPlaybackTime() { return (this._p + (this.playbackState === 2 ? Date.now() - this._a : 0)) / 1000 },
-      api: { async music(path, p) { await w(80); const song = { id: '904', attributes: { name: 'Bande organisée', artistName: '13 Organisé', albumName: 'Album', durationInMillis: 356000, isrc: 'FRX762000001' } };
+      api: { async music(path, p) { await w(80);
+        const lib = (n, id, name, artistName, ms) => ({ id: 'i.' + n, attributes: { name, artistName, durationInMillis: ms, playParams: { id: 'i.' + n, catalogId: id } } });
+        if (path === '/v1/me/library/songs') { if (p.sort) throw new Error('400'); return { data: { data: [lib(1, '901', 'Alors on danse', 'Stromae', 206400), lib(2, undefined, 'Fichier importé', 'moi', 1000)] } }; }
+        if (path === '/v1/me/library/playlists') return { data: { data: [{ id: 'p.abc', attributes: { name: 'Ma playlist' } }] } };
+        if (path === '/v1/me/library/playlists/p.abc/tracks') return { data: { data: [lib(3, '902', 'One More Time', 'Daft Punk', 320400)] } };
+        if (path === '/v1/catalog/{{storefrontId}}/songs/901') return { data: { data: [{ id: '901', attributes: { name: 'Alors on danse', artistName: 'Stromae', durationInMillis: 206400, isrc: 'FRUM70901385' } }] } };
+        if (!path.startsWith('/v1/catalog')) throw new Error('404 ' + path); const song = { id: '904', attributes: { name: 'Bande organisée', artistName: '13 Organisé', albumName: 'Album', durationInMillis: 356000, isrc: 'FRX762000001' } };
         return { data: p['filter[isrc]'] ? { data: p['filter[isrc]'] === 'FRX762000001' ? [song] : [] } : { results: { songs: { data: /bande/i.test(p.term) ? [song] : [] } } } } } },
       async setQueue({ song }) { await w(300); this._q = song; this._p = 0; this.playbackState = 0; this.nowPlayingItem = null },
       async play() { await w(250); this.nowPlayingItem = { id: this._q }; this._a = Date.now(); this.playbackState = 2 },
@@ -178,6 +187,27 @@ try {
   assert.equal((await apple()).q, '904'); assert.equal(users.Sam.s.uri, uri(4));
   await page.fill('#q', 'bande'); await page.waitForSelector('#results li');
   assert.match(await page.textContent('#results'), /13 Organisé/);
+
+  // Bibliothèque : chacun la sienne, sans rien taper.
+  await page.click('#shelves [data-kind=songs]'); await page.waitForSelector('#results li');
+  assert.equal(await page.locator('#results li').count(), 1, 'fichier importé masqué');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/biblio.png` });
+  await page.click('#results li button'); await page.waitForSelector('#queue li:has-text("Alors on danse")');
+  assert.equal(await page.locator('#queue li:has-text("Alors on danse") .missing').count(), 0);
+  await page.click('#shelves [data-kind=playlists]'); await page.click('#results button:has-text("Ouvrir")');
+  await page.waitForSelector('#results li:has-text("One More Time")');
+  const lina = friends[0];
+  await lina.click('#shelves [data-kind=recent]'); await lina.waitForSelector('#results li');
+  assert.equal(await lina.locator('#results li').count(), 2, 'doublons retirés');
+  if (SHOTS) await lina.screenshot({ path: `${SHOTS}/biblio-mobile.png`, fullPage: true });
+  await lina.click('#shelves [data-kind=playlists]'); await lina.click('#results button:has-text("Ouvrir")');
+  await lina.waitForSelector('#results li:has-text("Bande organisée")');
+
+  // Lina lance un autre titre dans son app Spotify : un clic l'ajoute au jam.
+  users.Lina.s = { playing: true, pos: 5000, at: Date.now(), uri: uri(2) };
+  await lina.click('#add-current', { timeout: 15000 });
+  await page.waitForSelector('#queue li:has-text("One More Time")');
+  await until('Lina revient dans le jam', () => users.Lina.s.uri === uri(4));
   assert.deepEqual(errors, []);
   console.log('E2E : tout est bon.');
 } catch (e) { console.error(e); process.exitCode = 1; } finally {

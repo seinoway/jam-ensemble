@@ -54,7 +54,10 @@
 
   <section class="card setup alert" id="alert" hidden>
     <p id="alert-text" role="status"></p>
-    <button id="fix" class="primary" hidden></button>
+    <div class="row">
+      <button id="add-current" hidden>Ajouter ce titre au jam</button>
+      <button id="fix" class="primary" hidden></button>
+    </div>
   </section>
 
   <section class="card now" aria-labelledby="track-title">
@@ -80,7 +83,15 @@
     <section class="card find" aria-labelledby="find-title">
       <h2 id="find-title">Ajouter un titre</h2>
       <input id="q" type="search" placeholder="Titre, artiste ou lien" aria-label="Titre, artiste ou lien" autocomplete="off" enterkeyhint="search">
+      <div id="shelves" class="shelves" role="group" aria-label="Ou choisis dans ta musique" hidden>
+        <button data-kind="recent">Récents</button>
+        <button data-kind="songs">Mes titres</button>
+        <button data-kind="playlists">Playlists</button>
+        <button data-kind="current">En cours</button>
+      </div>
+      <button id="back" class="quiet" hidden>Retour aux playlists</button>
       <ul id="results" class="tracks"></ul>
+      <button id="more" hidden>Voir plus</button>
       <p id="search-note" class="note" hidden></p>
     </section>
 

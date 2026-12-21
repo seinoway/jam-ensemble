@@ -1,7 +1,7 @@
 import { appleCommand } from './apple-command.js';
 
 const APPLE = 'https://music.apple.com/';
-const COMMANDS = new Set(['open', 'prepare', 'start', 'pause', 'seek', 'read', 'catalog']);
+const COMMANDS = new Set(['open', 'prepare', 'start', 'pause', 'seek', 'read', 'catalog', 'library', 'current']);
 
 // Seuls les sites écrits dans le manifeste peuvent piloter la musique.
 const siteOf = (url) => { const u = new URL(url); return `${u.protocol}//${u.hostname}`; };

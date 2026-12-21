@@ -8,7 +8,7 @@ import { Playback } from './lib/playback.js';
 import { SyncDriver } from './lib/sync-driver.js';
 import { SpotifyBackend, finishLogin, spotifyClientId, startLogin } from './lib/spotify.js';
 import { extensionZip } from './lib/extension-zip.js';
-import { appleKeysReady, appleToken, lookup, parseLink, resolve, searchApple, searchSpotify } from './lib/catalog.js';
+import { checked, spotifyLibrary, appleKeysReady, appleToken, lookup, parseLink, resolve, searchApple, searchSpotify } from './lib/catalog.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -90,7 +90,7 @@ function remember({ trackCache }, tracks) {
     trackCache.delete(t.key);
     trackCache.set(t.key, t);
   }
-  while (trackCache.size > 500) trackCache.delete(trackCache.keys().next().value);
+  while (trackCache.size > 2000) trackCache.delete(trackCache.keys().next().value);
   return tracks;
 }
 
@@ -340,6 +340,7 @@ async function handle(req, res) {
     });
   }
   if (path === '/api/search') return search(req, res, url);
+  if (path === '/api/library') return library(req, res, url);
 
   if (path === '/auth/spotify/login') {
     if (!spotifyClientId()) return redirect(res, '/');
@@ -407,6 +408,23 @@ async function search(req, res, url) {
     return json(res, 200, { tracks: remember(room, await (useSpotify ? searchSpotify(s.spotify, q) : searchApple(q, 12, appleRemote(room, s)))) });
   } catch (e) {
     return json(res, 502, { error: e.message });
+  }
+}
+
+// Toujours le compte de la personne qui demande, jamais celui d'un autre membre.
+async function library(req, res, url) {
+  const s = sessionFrom(req);
+  const room = s && findRoom(cleanCode(url.searchParams.get('room')), s);
+  if (!room?.members.get(s.id)) return json(res, 403, { error: 'Rejoins d’abord le jam.' });
+  if (!s.spotify) return json(res, 403, { error: 'Connecte d’abord ton compte Spotify.', code: 'auth' });
+  if (!s.allowSearch()) return json(res, 429, { error: 'Doucement, réessaie dans quelques secondes.' });
+  const offset = Math.min(10000, Math.max(0, Number.parseInt(url.searchParams.get('offset'), 10) || 0));
+  try {
+    const out = await spotifyLibrary(s.spotify, url.searchParams.get('kind'), url.searchParams.get('id') ?? '', offset);
+    if (out.tracks) remember(room, out.tracks);
+    return json(res, 200, out);
+  } catch (e) {
+    return json(res, 502, { error: e.message, code: e.code });
   }
 }
 
@@ -543,7 +561,9 @@ function connect(ws, session) {
       }
       case 'add': {
         if (!session.allowAdd()) throw new Error('Doucement, réessaie dans quelques secondes.');
-        const source = room.trackCache.get(msg.key);
+        // Titre de la bibliothèque Apple Music : il vient du navigateur, donc contrôlé.
+        const own = me.service === 'apple' && me.appleSocket === ws && msg.song ? checked([msg.song])[0] : null;
+        const source = own ?? room.trackCache.get(msg.key);
         if (!source) throw new Error('Recherche expirée, relance-la.');
         const { key, ...track } = source;
         const services = new Set([...room.members.values()].map((m) => m.service).filter(Boolean));

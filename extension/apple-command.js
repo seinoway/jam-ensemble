@@ -45,6 +45,23 @@ export async function appleCommand(cmd, args = {}) {
         contentRating: a.contentRating, isrc: a.isrc, url: a.url, artwork: { url: a.artwork?.url },
       } })) };
     }
+    // Bibliothèque de la personne : lecture seule, sur ces chemins et aucun autre.
+    if (cmd === 'library') {
+      const allowed = [
+        /^\/v1\/me\/recent\/played\/tracks$/,
+        /^\/v1\/me\/library\/(songs|playlists)$/,
+        /^\/v1\/me\/library\/playlists\/[\w.-]+\/tracks$/,
+        /^\/v1\/catalog\/\{\{storefrontId\}\}\/songs\/\d+$/,
+      ];
+      if (!allowed.some((re) => re.test(args.path))) return { error: 'error', message: 'Chemin refusé' };
+      const { limit, offset, sort } = args.params ?? {};
+      const r = await timeout(mk.api.music(args.path, JSON.parse(JSON.stringify({ limit, offset, sort }))), 15000, 'timeout');
+      return { body: { next: r.data?.next ?? null, data: (r.data?.data ?? []).map(({ id, attributes }) => ({ id, attributes })) } };
+    }
+    if (cmd === 'current') {
+      const n = mk.nowPlayingItem;
+      return { item: n ? JSON.parse(JSON.stringify({ id: n.id, attributes: n.attributes ?? null })) : null };
+    }
     if (cmd === 'pause') await mk.pause();
     if (cmd === 'seek') await mk.seekToTime((args.positionMs + (Date.now() - args.at)) / 1000);
     if (cmd === 'read') {

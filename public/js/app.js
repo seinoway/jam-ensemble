@@ -1,4 +1,5 @@
 import { appleCommand } from './apple-command.js';
+import { appleLibrary, extensionTooOld, fullAppleSong, spotifyLibrary } from './library.js';
 import { createAppleDriver, extensionCommand, hasExtension, loadMusicKit } from './apple.js';
 
 const $ = (id) => document.getElementById(id);
@@ -86,8 +87,8 @@ function onMessage(m) {
   if (m.type === 'welcome') return onWelcome(m);
   if (m.type === 'error') return toast(m.message);
   if (m.type === 'added') {
-    $('q').value = '';
-    $('results').replaceChildren();
+    // Depuis une recherche on vide ; depuis ses titres on reste, pour en ajouter plusieurs.
+    if (!shelf) { $('q').value = ''; $('results').replaceChildren(); }
     return toast(m.missing.length ? `« ${m.title} » ajouté, mais introuvable sur ${m.missing.join(' et ')}` : `« ${m.title} » ajouté`);
   }
   if (m.type === 'lookup') {
@@ -259,12 +260,14 @@ function rejoin() { apple ? apple.rejoin() : send({ type: 'rejoin' }); }
 let devicesFor = null;
 function renderMe(m) {
   $('setup').hidden = Boolean(m?.service) && !choosing;
+  $('shelves').hidden = !m?.service || (m.service === 'apple' && !apple);
   const silent = m?.service === 'apple' && !apple;
   $('alert').hidden = !m?.service || choosing || (CALM.includes(m.status) && !silent);
   if (!m?.service) { devicesFor = null; return; }
   $('alert-text').textContent = silent ? 'Le son n’est pas lancé dans cet onglet.' : ALERTS[m.status] ?? m.message ?? '';
   const fix = fixFor(m);
   $('fix').hidden = !fix;
+  $('add-current').hidden = m.status !== 'detached' || silent;
   if (fix) { $('fix').textContent = fix[0]; $('fix').onclick = fix[1]; }
   if (document.activeElement !== $('offset')) showOffset(m.offsetMs);
   $('device-row').hidden = m.service !== 'spotify' || $('device').options.length < 2;
@@ -392,26 +395,95 @@ $('leave').onclick = () => {
 };
 
 let searchTimer;
-let searchRun = 0;
+let searchRun = 0; // une réponse en retard ne doit pas écraser la liste affichée
+let shelf = null; // rayon ouvert : { kind, id }
+const note = (text) => { $('search-note').textContent = text ?? ''; $('search-note').hidden = !text; };
+
+function trackRow(t) {
+  const button = el('button', { textContent: 'Ajouter', ariaLabel: `Ajouter ${t.title}`, onclick: async () => {
+    button.disabled = true;
+    await addTrack(t);
+    setTimeout(() => { button.disabled = false; }, 3000);
+  } });
+  return el('li', {}, cover(t), el('div', {}, el('strong', { textContent: t.title }), el('span', { textContent: `${t.artist}, ${time(t.durationMs)}` })), button);
+}
+async function addTrack(t) {
+  if (!t.song) return send({ type: 'add', key: t.key });
+  send({ type: 'add', song: await fullAppleSong(appleCall(), t.song) });
+}
+const appleCall = () => (viaExtension ? extensionCommand : appleCommand);
+
 $('q').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 450); };
 async function search() {
   const q = $('q').value.trim();
   const run = ++searchRun;
-  const note = (text) => { $('search-note').textContent = text ?? ''; $('search-note').hidden = !text; };
-  if (q.length < 2) { $('results').replaceChildren(); return note(); }
+  openShelf(null);
+  if (q.length < 2) return;
   try {
     const res = await fetch(`/api/search?${new URLSearchParams({ room: code, q })}`);
     const { tracks, error } = await res.json();
     if (run !== searchRun) return;
     if (error) throw new Error(error);
     note(tracks.length ? null : 'Aucun résultat.');
-    $('results').replaceChildren(...tracks.map((t) => el('li', {}, cover(t),
-      el('div', {}, el('strong', { textContent: t.title }), el('span', { textContent: `${t.artist}, ${time(t.durationMs)}` })),
-      el('button', { textContent: 'Ajouter', ariaLabel: `Ajouter ${t.title}`, onclick: (e) => { e.target.disabled = true; send({ type: 'add', key: t.key }); setTimeout(() => { e.target.disabled = false; }, 3000); } }))));
+    $('results').replaceChildren(...tracks.map(trackRow));
   } catch (e) {
-    if (run === searchRun) { $('results').replaceChildren(); note(e.message); }
+    if (run === searchRun) note(e.message);
   }
 }
+
+// ---------- Ma musique ----------
+
+function openShelf(next) {
+  shelf = next;
+  $('results').replaceChildren();
+  $('more').hidden = true;
+  $('back').hidden = shelf?.kind !== 'playlist';
+  note(null);
+  for (const b of $('shelves').children) {
+    b.ariaPressed = String(b.dataset.kind === shelf?.kind || (b.dataset.kind === 'playlists' && shelf?.kind === 'playlist'));
+  }
+}
+
+const readShelf = ({ kind, id }, offset = 0) => (me().service === 'apple' ? appleLibrary(appleCall(), kind, id, offset) : spotifyLibrary(code, kind, id, offset));
+
+async function browse(next, offset = 0) {
+  const run = ++searchRun;
+  if (!offset) { $('q').value = ''; openShelf(next); }
+  if (me().service === 'apple' && viaExtension && extensionTooOld()) return updateHelp();
+  $('more').hidden = true;
+  note('Chargement…');
+  try {
+    const { tracks, lists, next: more } = await readShelf(next, offset);
+    if (run !== searchRun) return;
+    const rows = lists ? lists.map((l) => el('li', {}, cover(l), el('div', {}, el('strong', { textContent: l.name })),
+      el('button', { textContent: 'Ouvrir', ariaLabel: `Ouvrir ${l.name}`, onclick: () => browse({ kind: 'playlist', id: l.id }) }))) : tracks.map(trackRow);
+    $('results').append(...rows);
+    note($('results').children.length ? null : next.kind === 'current' ? `Lance un titre dans ${SERVICE_NAMES[me().service]}, puis reviens ici.` : 'Rien ici pour l’instant.');
+    $('more').hidden = more == null;
+    $('more').onclick = () => browse(next, more);
+  } catch (e) {
+    if (run !== searchRun) return;
+    note(e.message);
+    if (e.code === 'auth') $('results').append(el('li', { className: 'single' }, el('button', { textContent: 'Reconnecter Spotify', onclick: () => { location.href = `/auth/spotify/login?room=${code}`; } })));
+  }
+}
+function updateHelp() {
+  note('Ton extension est une ancienne version. Télécharge la nouvelle, remplace les fichiers de ton dossier, puis clique la flèche ronde de l’extension dans chrome://extensions et recharge cette page.');
+  $('results').replaceChildren(el('li', { className: 'single' }, el('a', { href: '/jam-apple-music.zip', download: 'jam-apple-music.zip', textContent: 'Télécharger la nouvelle version' })));
+}
+for (const b of $('shelves').children) b.onclick = () => browse({ kind: b.dataset.kind });
+$('back').onclick = () => browse({ kind: 'playlists' });
+
+// Quelqu'un a lancé un titre dans son app pendant le jam : un clic le propose à tous.
+$('add-current').onclick = async () => {
+  try {
+    const { tracks: [t] } = await readShelf({ kind: 'current' });
+    const playing = state.target.track;
+    if (!t || (t.song ? playing?.apple?.id === t.song.id : playing?.spotify?.uri === t.key)) return toast('Lance d’abord un autre titre dans ton app.');
+    await addTrack(t);
+    rejoin();
+  } catch (e) { toast(e.message); }
+};
 
 // ---------- Accueil ----------
 
@@ -432,6 +504,8 @@ function goHome(message) {
   tab.set(null);
   code = state = null;
   waitingForExtension = false;
+  openShelf(null);
+  $('q').value = '';
   showHome();
   if (message) toast(message);
 }

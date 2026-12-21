@@ -22,6 +22,8 @@ before(async () => {
     if (req.url.startsWith('/me/player/pause')) await wait(slowPause);
     if (req.url === '/me') return out(200, { display_name: 'Lina' });
     if (req.url.startsWith('/me/player/play')) played++;
+    if (req.url.startsWith('/me/playlists')) return out(200, { items: [{ id: 'p'.repeat(22), name: 'SECRETE' }] });
+    if (req.url.startsWith('/me/tracks')) return out(200, { items: [{ track: TRACK }] });
     if (req.url.startsWith('/tracks/')) return out(200, TRACK);
     if (req.url.startsWith('/search')) return out(200, { tracks: { items: [TRACK] }, results: [] });
     return out(200, { devices: [DEVICE], tracks: { items: [] } });
@@ -229,4 +231,30 @@ test('l’extension téléchargée ne marche que pour ce site', async () => {
   const zip = Buffer.from(await (await get('/jam-apple-music.zip')).arrayBuffer()).toString('latin1');
   assert.match(zip, /"matches": \[\s*"http:\/\/127\.0\.0\.1\/\*"\s*\]/);
   for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js']) assert.ok(zip.includes(f));
+});
+test('la bibliothèque Spotify n’est visible que par son propriétaire', async () => {
+  const [lina, autre] = [await newCookie(), await newCookie()]; const code = await newRoom(lina);
+  await login(lina, code);
+  const a = await join(lina, code); const b = await join(autre, code);
+  a.send(JSON.stringify({ type: 'service', service: 'spotify' })); await wait(100);
+  assert.match(await (await get(`/api/library?room=${code}&kind=playlists`, lina)).text(), /SECRETE/);
+  seen.length = 0;
+  for (const kind of ['playlists', 'songs', 'recent', 'current']) assert.equal((await get(`/api/library?room=${code}&kind=${kind}`, autre)).status, 403);
+  assert.equal((await get(`/api/library?room=${code}&kind=playlists`)).status, 403);
+  for (const id of ['../me', 'a/../../me/tracks', '%2e%2e']) assert.equal((await get(`/api/library?room=${code}&kind=playlist&id=${encodeURIComponent(id)}`, lina)).status, 502);
+  assert.ok(!seen.some((x) => /playlists|tracks|recently/.test(x)), seen.join());
+  assert.ok(!JSON.stringify(b.msgs).includes('SECRETE'));
+  a.close(); b.close();
+});
+test('titre envoyé par le navigateur : contrôlé, et réservé au lecteur Apple Music', async () => {
+  const cookie = await newCookie(); const code = await newRoom(cookie); const ws = await join(cookie, code);
+  const song = (o = {}, id = '77') => ({ type: 'add', song: { id, attributes: { name: 'Mon titre', artistName: 'x', durationInMillis: 60000, ...o } } });
+  const queued = () => ws.msgs.filter((m) => m.type === 'state').at(-1).target.track;
+  ws.send(JSON.stringify(song())); await wait(100); assert.equal(queued(), null, 'sans lecteur Apple Music');
+  ws.send(JSON.stringify({ type: 'service', service: 'apple' })); ws.send(JSON.stringify({ type: 'apple-player' })); await wait(80);
+  for (const bad of [song({}, '../1'), song({ durationInMillis: -1 }), song({ name: { a: 1 } }), { type: 'add', song: 'x' }]) ws.send(JSON.stringify(bad));
+  await wait(150); assert.equal(queued(), null);
+  ws.send(JSON.stringify(song({ url: 'javascript:alert(1)', artwork: { url: 'https://pirate.example/x.png' } }))); await wait(200);
+  assert.equal(queued().title, 'Mon titre'); assert.ok(!JSON.stringify(queued()).match(/javascript|pirate/));
+  ws.close();
 });
