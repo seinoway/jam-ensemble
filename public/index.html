@@ -89,15 +89,22 @@
         <button data-kind="playlists">Playlists</button>
         <button data-kind="current">En cours</button>
       </div>
-      <button id="back" class="quiet" hidden>Retour aux playlists</button>
+      <div id="list-head" class="row between" hidden>
+        <button id="back" class="quiet">Retour aux playlists</button>
+        <div id="add-all"></div>
+      </div>
       <ul id="results" class="tracks"></ul>
       <button id="more" hidden>Voir plus</button>
       <p id="search-note" class="note" hidden></p>
     </section>
 
     <section class="card queue" id="queue-card" aria-labelledby="queue-title" hidden>
-      <h2 id="queue-title">À suivre</h2>
+      <div class="row between">
+        <h2 id="queue-title">À suivre</h2>
+        <button id="clear" class="quiet">Vider</button>
+      </div>
       <ul id="queue" class="tracks"></ul>
+      <button id="queue-more" hidden></button>
     </section>
 
     <details class="card options">

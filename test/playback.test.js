@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LEAD_MS, Playback, RESUME_LEAD_MS } from '../lib/playback.js';
+import { LEAD_MS, MAX_LIST, Playback, RESUME_LEAD_MS } from '../lib/playback.js';
 
 function setup() {
   let now = 1e6;
@@ -32,4 +32,16 @@ test('deux « suivant » simultanés ne sautent qu’un titre', () => {
   const { id } = p.current;
   assert.equal(p.skip(id), true); assert.equal(p.skip(id), false);
   assert.equal(p.current.title, 'b');
+});
+test('playlist : ordre gardé, plafond, et titre choisi à la main en premier', () => {
+  const { p } = setup();
+  const titles = () => p.queue.map((t) => t.title).join('');
+  p.addList(['a', 'b', 'c'].map(track), 'x');
+  assert.equal(p.current.title, 'a'); assert.equal(titles(), 'bc');
+  p.add(track('1')); p.add(track('2')); assert.equal(titles(), '12bc');
+  p.addList([track('d')], 'x'); assert.equal(titles(), '12bcd');
+  assert.equal(p.addList(Array.from({ length: 300 }, () => track('z')), 'x').length, MAX_LIST - 5);
+  assert.equal(p.addList([track('z')], 'x').length, 0);
+  assert.ok(p.add(track('!')), 'il reste de la place à la main'); assert.equal(p.queue[2].title, '!');
+  assert.equal(p.clear(), true); assert.equal(p.queue.length, 0); assert.equal(p.current.title, 'a');
 });

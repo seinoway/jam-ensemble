@@ -77,6 +77,10 @@ input[type=range] { width: 100%; min-height: 28px; margin: 0; accent-color: var(
 
 .find, .queue { display: grid; gap: 14px; align-content: start; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.row[hidden] { display: none; }
+.between { justify-content: space-between; align-items: center; }
+#queue-more { justify-self: start; }
+#clear { margin-right: -10px; }
 .tracks { display: grid; }
 
 .shelves { display: grid; grid-template-columns: repeat(4, auto); gap: 8px; }
@@ -110,6 +114,8 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
 }
 
 @media (max-width: 480px) {
+  .tracks li.list .acts { grid-column: 2 / -1; justify-content: flex-start; }
+  .tracks li.list .quiet { margin-left: -10px; }
   .shelves { grid-template-columns: 1fr 1fr; }
   .alert { grid-template-columns: 1fr; }
   .alert button { justify-self: start; }

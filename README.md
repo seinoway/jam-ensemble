@@ -30,7 +30,7 @@ Sur ton ordinateur, ouvre le site et clique **Apple Music** : l'installation est
 
 1. Ouvre le site, clique **Apple Music** : ton jam est créé.
 2. Clique **Inviter** et envoie le lien. Tes amis touchent **Spotify** et acceptent.
-3. Ajoutez des titres : par recherche, par lien, ou depuis **Récents**, **Mes titres**, **Playlists** et **En cours** (le titre lancé dans ton app). Si Spotify n'est pas détecté, il suffit de l'ouvrir et d'y lancer un titre.
+3. Ajoutez des titres : par recherche, par lien, ou depuis **Récents**, **Mes titres**, **Playlists** et **En cours** (le titre lancé dans ton app). Dans **Playlists**, **Tout ajouter** met la playlist entière à la suite (200 titres au plus) ; un titre ajouté à la main passe avant elle. Si Spotify n'est pas détecté, il suffit de l'ouvrir et d'y lancer un titre.
 
 Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouverts (le jam et Apple Music).
 

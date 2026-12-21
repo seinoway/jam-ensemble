@@ -258,3 +258,30 @@ test('titre envoyé par le navigateur : contrôlé, et réservé au lecteur Appl
   assert.equal(queued().title, 'Mon titre'); assert.ok(!JSON.stringify(queued()).match(/javascript|pirate/));
   ws.close();
 });
+test('playlist : par pages, bornée, sans inonder Spotify ni renvoyer la file pour rien', async () => {
+  const [geo, lina] = [await newCookie(), await newCookie()]; const code = await newRoom(geo); await login(lina, code);
+  const a = await join(geo, code); const b = await join(lina, code);
+  b.send(JSON.stringify({ type: 'service', service: 'spotify' }));
+  const song = (i) => ({ id: String(5000 + i), attributes: { name: `Morceau ${i}`, artistName: 'x', durationInMillis: 200000 } });
+  const page = (n, size = 50) => Array.from({ length: size }, (_, i) => song(n * 50 + i));
+  const acks = () => a.msgs.filter((m) => m.type === 'added-list');
+  const queue = () => a.msgs.filter((m) => m.queue).at(-1).queue;
+  a.send(JSON.stringify({ type: 'add-list', songs: page(0) })); await wait(150);
+  assert.equal(acks().at(-1).added, 0, 'réservé au lecteur Apple Music');
+  a.send(JSON.stringify({ type: 'service', service: 'apple' })); a.send(JSON.stringify({ type: 'apple-player' })); await wait(80);
+  for (const bad of [{ songs: 'x' }, { songs: { length: 9 } }, { keys: 'x' }, { keys: [{}, null] }, { songs: [null, { id: '../1' }] }]) a.send(JSON.stringify({ type: 'add-list', ...bad }));
+  await wait(150); assert.equal(a.msgs.filter((m) => m.type === 'state').at(-1).target.track, null);
+  const reply = setInterval(() => { for (const m of a.msgs.filter((x) => x.type === 'lookup' && !x.done)) { m.done = true; a.send(JSON.stringify({ type: 'lookup-result', id: m.id, songs: [] })); } }, 20);
+  seen.length = 0;
+  for (let n = 0; n < 5; n++) { const before = acks().length; a.send(JSON.stringify({ type: 'add-list', songs: page(n, 60) })); for (let i = 0; i < 80 && acks().length === before; i++) await wait(50); }
+  await wait(600); clearInterval(reply);
+  assert.deepEqual(acks().slice(-5).map((m) => [m.added, m.full]), [[50, false], [50, false], [50, false], [50, false], [1, true]]);
+  assert.equal(queue().length, 200); assert.equal(queue()[0].title, 'Morceau 1');
+  const searches = seen.filter((x) => x.includes('/search')).length;
+  assert.ok(searches > 0 && searches <= 14, `${searches} recherches Spotify`);
+  const from = b.msgs.length; a.send(JSON.stringify({ type: 'pause' })); await wait(300);
+  const states = b.msgs.slice(from).filter((m) => m.type === 'state');
+  assert.ok(states.length && states.every((m) => !m.queue), 'file inchangée, non renvoyée');
+  a.send(JSON.stringify({ type: 'clear' })); await wait(150); assert.equal(queue().length, 0);
+  a.close(); b.close();
+});

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { Playback } from './lib/playback.js';
+import { MAX_LIST, Playback } from './lib/playback.js';
 import { SyncDriver } from './lib/sync-driver.js';
 import { SpotifyBackend, finishLogin, spotifyClientId, startLogin } from './lib/spotify.js';
 import { extensionZip } from './lib/extension-zip.js';
@@ -20,6 +20,7 @@ const MAX_ROOMS = 200;
 const MAX_MEMBERS = 12;
 const ROOM_IDLE_MS = 2 * 3600e3;
 const MAX_SESSIONS = 5000;
+const LIST_PAGE = 50; // titres par envoi quand on ajoute une playlist
 const MAX_SOCKETS = 6; // onglets par personne
 const MEMBER_GRACE_MS = 60e3; // temps laissé pour revenir après une coupure
 
@@ -148,14 +149,26 @@ function memberView(m) {
 
 function snapshot(room) {
   const p = room.playback;
-  return { type: 'state', code: room.code, owner: room.owner, target: p.target(), queue: p.queue, members: [...room.members.values()].map(memberView) };
+  return { type: 'state', code: room.code, owner: room.owner, target: p.target(), members: [...room.members.values()].map(memberView) };
 }
 
 const send = (ws, msg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); };
 
+// La file peut être longue : chaque page ne la reçoit que si elle a changé.
 function broadcast(room) {
-  const data = JSON.stringify(snapshot(room));
-  for (const m of room.members.values()) for (const ws of m.sockets) if (ws.readyState === ws.OPEN) ws.send(data);
+  const state = snapshot(room);
+  const queue = room.playback.queue.map(({ id, title, artist, artwork, addedBy, missing }) => ({ id, title, artist, artwork, addedBy, missing }));
+  const version = JSON.stringify(queue);
+  const light = JSON.stringify(state);
+  let full;
+  for (const m of room.members.values()) {
+    for (const ws of m.sockets) {
+      if (ws.readyState !== ws.OPEN) continue;
+      if (ws.queueSent === version) { ws.send(light); continue; }
+      ws.queueSent = version;
+      ws.send(full ??= JSON.stringify({ ...state, queue }));
+    }
+  }
 }
 
 // Regroupe les rafales de mises à jour de statut.
@@ -171,6 +184,7 @@ function commit(room) {
     for (const m of room.members.values()) m.driver?.setTarget(room.playback.target());
   }
   broadcast(room);
+  fill(room).catch((e) => console.error('fill', e.message));
 }
 
 function setStatus(room, m, { status, message = null, driftMs = null }) {
@@ -197,19 +211,65 @@ async function setService(room, m, service) {
     m.driver.setOffset(m.offsetMs);
     m.driver.setTarget(room.playback.target());
   }
-  if (service) resolveQueue(room, service).catch((e) => console.error('resolveQueue', e.message));
+  if (service) searchAgain(room, service);
 }
 
-// Un nouveau service arrive : on lui cherche les titres déjà dans le jam.
-async function resolveQueue(room, service) {
-  const { current, queue } = room.playback;
-  for (const t of [current, ...queue]) {
-    if (!t || t[service]) continue;
-    const found = await resolve(t, service, spotifyAccount(room), appleRemote(room)).catch(() => false);
-    if (!found) continue;
-    if (t === room.playback.current) room.playback.rev++;
-    commit(room);
+// ---------- Correspondance entre services ----------
+
+// On ne cherche que le titre en cours et les prochains : une playlist entière
+// d'un coup ferait bloquer l'app par Spotify.
+const AHEAD = 5;
+const added = new WeakMap(); // titre -> { session, fails }
+const servicesIn = (room) => new Set([...room.members.values()].map((m) => m.service).filter(Boolean));
+
+// Cherche `t` sur les services utilisés dans le jam. Renvoie true si on a appris
+// quelque chose. `t.missing` : services où le titre est vraiment introuvable.
+async function complete(room, t, session = added.get(t)?.session) {
+  const by = session && room.members.get(session.id)?.session;
+  let learned = false;
+  for (const s of servicesIn(room)) {
+    if (t[s] || t.missing?.includes(s)) continue;
+    const account = s === 'spotify' ? spotifyAccount(room, by) : null;
+    if (s === 'spotify' && !account) continue;
+    let found = false;
+    try {
+      found = await resolve(t, s, account, appleRemote(room, by));
+    } catch (e) {
+      // Panne passagère : on réessaiera, sauf si elle se répète.
+      const memo = added.get(t);
+      if (e.code === 'busy' || !memo || ++memo.fails < 3) continue;
+    }
+    if (!found && !t[s] && !t.missing?.includes(s)) t.missing = [...(t.missing ?? []), s];
+    learned = true;
   }
+  return learned;
+}
+const atMost = (ms, promise) => Promise.race([promise, new Promise((r) => setTimeout(r, ms))]);
+
+async function fill(room) {
+  if (room.filling) { room.refill = true; return; }
+  room.filling = true;
+  try {
+    do {
+      room.refill = false;
+      const { current, queue } = room.playback;
+      for (const t of [current, ...queue.slice(0, AHEAD)]) {
+        if (!t || !(await complete(room, t))) continue;
+        if (t === room.playback.current) room.playback.rev++;
+        commit(room);
+      }
+    } while (room.refill && rooms.get(room.code) === room);
+  } finally {
+    room.filling = false;
+  }
+}
+
+// Un service arrive dans le jam, ou son lecteur est prêt : on retente ce qui manquait.
+function searchAgain(room, service) {
+  for (const t of [room.playback.current, ...room.playback.queue]) {
+    if (t?.missing) t.missing = t.missing.filter((s) => s !== service);
+  }
+  fill(room).catch((e) => console.error('fill', e.message));
 }
 
 const inAnyRoom = (session) => [...rooms.values()].some((r) => r.members.has(session.id));
@@ -231,6 +291,7 @@ setInterval(() => {
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
+    fill(room).catch((e) => console.error('fill', e.message));
     for (const m of [...room.members.values()]) {
       if (m.sockets.size) { room.touched = now; continue; }
       // Un ami Spotify peut fermer la page et verrouiller son téléphone : la
@@ -528,6 +589,7 @@ function connect(ws, session) {
         if (me.service !== 'apple') return;
         if (me.appleSocket && me.appleSocket !== ws) send(me.appleSocket, { type: 'apple-elsewhere' });
         me.appleSocket = ws;
+        searchAgain(room, 'apple');
         return;
       }
       case 'lookup-result':
@@ -566,22 +628,41 @@ function connect(ws, session) {
         const source = own ?? room.trackCache.get(msg.key);
         if (!source) throw new Error('Recherche expirée, relance-la.');
         const { key, ...track } = source;
-        const services = new Set([...room.members.values()].map((m) => m.service).filter(Boolean));
-        for (const s of services) {
-          if (track[s]) continue;
-          await resolve(track, s, spotifyAccount(room, session), appleRemote(room, session)).catch((e) => console.error('resolve', e.message));
-        }
+        await complete(room, track, session);
         if (room.members.get(me.id) !== me) return;
         const item = p.add(track, me.name);
         if (!item) throw new Error('La file est pleine.');
-        const missing = [...services].filter((s) => !track[s]).map((s) => (s === 'apple' ? 'Apple Music' : 'Spotify'));
+        added.set(item, { session, fails: 0 });
+        const missing = [...servicesIn(room)].filter((x) => item.missing?.includes(x)).map((x) => (x === 'apple' ? 'Apple Music' : 'Spotify'));
         send(ws, { type: 'added', title: item.title, missing });
         changed = true;
         break;
       }
+      // Une page de playlist (50 titres au plus) ; la page suivante part après notre réponse.
+      case 'add-list': {
+        if (!session.allowAdd()) throw new Error('Doucement, réessaie dans quelques secondes.');
+        const own = me.service === 'apple' && me.appleSocket === ws && msg.songs ? checked(msg.songs, LIST_PAGE) : null;
+        const keys = Array.isArray(msg.keys) ? msg.keys.slice(0, LIST_PAGE) : [];
+        const tracks = (own ?? keys.map((k) => room.trackCache.get(k)).filter(Boolean)).map(({ key, ...t }) => t);
+        // Rien ne joue : on prépare le premier titre pour que tout le monde parte ensemble.
+        if (!p.current && tracks.length) await atMost(6000, complete(room, tracks[0], session));
+        if (room.members.get(me.id) !== me) return;
+        const items = p.addList(tracks, me.name);
+        for (const t of items) added.set(t, { session, fails: 0 });
+        send(ws, { type: 'added-list', added: items.length, full: p.queue.length >= MAX_LIST });
+        changed = items.length > 0;
+        break;
+      }
+      case 'clear': changed = p.clear(); break;
       case 'remove': changed = p.remove(msg.id); break;
       case 'up': changed = p.moveUp(msg.id); break;
-      case 'play-now': changed = p.playNow(msg.id); break;
+      case 'play-now': {
+        const t = p.queue.find((x) => x.id === msg.id);
+        if (t) await atMost(4000, complete(room, t));
+        if (room.members.get(me.id) !== me) return;
+        changed = p.playNow(msg.id);
+        break;
+      }
       case 'skip': changed = p.skip(msg.id); break;
       case 'pause': changed = p.pause(); break;
       case 'resume': changed = p.resume(); break;

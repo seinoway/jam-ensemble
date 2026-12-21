@@ -1,5 +1,5 @@
 import { appleCommand } from './apple-command.js';
-import { appleLibrary, extensionTooOld, fullAppleSong, spotifyLibrary } from './library.js';
+import { appleLibrary, extensionTooOld, fullAppleSong, shortAppleSong, spotifyLibrary } from './library.js';
 import { createAppleDriver, extensionCommand, hasExtension, loadMusicKit } from './apple.js';
 
 const $ = (id) => document.getElementById(id);
@@ -82,10 +82,11 @@ function onMessage(m) {
   if (m.type === 'clock') return onClock(m);
   if (m.type === 'state') {
     if (m.code !== code) { code = m.code; tab.set({ ...tab.get(), code }); history.replaceState(null, '', `/j/${code}`); }
-    state = m; render(); apple?.setTarget(m.target); return;
+    state = { ...m, queue: m.queue ?? state?.queue ?? [] }; render(); apple?.setTarget(m.target); return;
   }
   if (m.type === 'welcome') return onWelcome(m);
-  if (m.type === 'error') return toast(m.message);
+  if (m.type === 'error') { listReply?.(null); return toast(m.message); }
+  if (m.type === 'added-list') return listReply?.(m);
   if (m.type === 'added') {
     // Depuis une recherche on vide ; depuis ses titres on reste, pour en ajouter plusieurs.
     if (!shelf) { $('q').value = ''; $('results').replaceChildren(); }
@@ -320,11 +321,18 @@ function cover(t) {
   return t.artwork ? el('img', { src: t.artwork, alt: '', loading: 'lazy' }) : el('div', { className: 'blank' });
 }
 
+const QUEUE_SHORT = 10; // au-delà, la liste se déplie à la demande
+let wholeQueue = false;
 function renderQueue() {
   const used = new Set(state.members.map((m) => m.service).filter(Boolean));
-  $('queue-card').hidden = !state.queue.length;
-  $('queue').replaceChildren(...state.queue.map((t) => {
-    const missing = [...used].filter((s) => !t[s]).map((s) => SERVICE_NAMES[s]);
+  const count = state.queue.length;
+  $('queue-card').hidden = !count;
+  $('queue-title').textContent = count > 1 ? `À suivre (${count})` : 'À suivre';
+  if (count <= QUEUE_SHORT) wholeQueue = false;
+  $('queue-more').hidden = count <= QUEUE_SHORT;
+  $('queue-more').textContent = wholeQueue ? 'Réduire' : `Voir les ${count - QUEUE_SHORT} autres`;
+  $('queue').replaceChildren(...state.queue.slice(0, wholeQueue ? count : QUEUE_SHORT).map((t) => {
+    const missing = [...used].filter((s) => t.missing?.includes(s)).map((s) => SERVICE_NAMES[s]);
     return el('li', {}, cover(t),
       el('div', {}, el('strong', { textContent: t.title }), el('span', { textContent: `${t.artist}, ajouté par ${t.addedBy}` }),
         missing.length ? el('span', { className: 'missing', textContent: `Introuvable sur ${missing.join(' et ')}` }) : null),
@@ -382,6 +390,10 @@ $('seek').onchange = (e) => {
   dragging = false;
   if (state.target.track) send({ type: 'seek', id: currentId(), ms: (e.target.value / 1000) * state.target.track.durationMs });
 };
+$('queue-more').onclick = () => { wholeQueue = !wholeQueue; renderQueue(); };
+$('clear').onclick = () => {
+  if (confirm(`Retirer les ${state.queue.length} titres à suivre, pour tout le monde ?`)) send({ type: 'clear' });
+};
 $('invite').onclick = async () => {
   const url = `${location.origin}/j/${code}`;
   try {
@@ -438,11 +450,52 @@ async function search() {
 
 // ---------- Ma musique ----------
 
+let listReply = null; // réponse attendue du serveur pour la page envoyée
+function sendList(tracks) {
+  return new Promise((done) => {
+    const timer = setTimeout(() => { toast('La connexion a coupé pendant l’ajout.'); listReply(null); }, 20000);
+    listReply = (m) => { clearTimeout(timer); listReply = null; done(m); };
+    send({ type: 'add-list', ...(tracks[0].song ? { songs: tracks.map((t) => shortAppleSong(t.song)) } : { keys: tracks.map((t) => t.key) }) });
+  });
+}
+
+let adding = false;
+async function addPlaylist({ id, name }, button) {
+  if (adding) return toast('Une playlist est déjà en cours d’ajout.');
+  adding = button.disabled = true;
+  button.textContent = 'Ajout…';
+  let total = 0;
+  let full = false;
+  try {
+    let offset = 0;
+    for (let page = 0; page < 10 && offset != null && !full && !left; page++) {
+      const { tracks, next } = await readShelf({ kind: 'playlist', id }, offset);
+      if (tracks.length) {
+        const r = await sendList(tracks);
+        if (!r) return;
+        total += r.added;
+        full = r.full;
+      }
+      offset = next;
+    }
+    if (left) return;
+    toast(!total ? (full ? 'La file est déjà pleine (200 titres).' : 'Aucun titre à ajouter dans cette playlist.')
+      : `« ${name} » : ${total} titre${total > 1 ? 's ajoutés' : ' ajouté'}${full ? '. La file est pleine (200 titres).' : ''}`);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    adding = button.disabled = false;
+    button.textContent = 'Tout ajouter';
+  }
+}
+const addAllButton = (list) => el('button', { textContent: 'Tout ajouter', ariaLabel: `Ajouter toute la playlist ${list.name}`, onclick: (e) => addPlaylist(list, e.currentTarget) });
+
 function openShelf(next) {
   shelf = next;
   $('results').replaceChildren();
   $('more').hidden = true;
-  $('back').hidden = shelf?.kind !== 'playlist';
+  $('list-head').hidden = shelf?.kind !== 'playlist';
+  $('add-all').replaceChildren(...(shelf?.kind === 'playlist' ? [addAllButton(shelf)] : []));
   note(null);
   for (const b of $('shelves').children) {
     b.ariaPressed = String(b.dataset.kind === shelf?.kind || (b.dataset.kind === 'playlists' && shelf?.kind === 'playlist'));
@@ -460,8 +513,10 @@ async function browse(next, offset = 0) {
   try {
     const { tracks, lists, next: more } = await readShelf(next, offset);
     if (run !== searchRun) return;
-    const rows = lists ? lists.map((l) => el('li', {}, cover(l), el('div', {}, el('strong', { textContent: l.name })),
-      el('button', { textContent: 'Ouvrir', ariaLabel: `Ouvrir ${l.name}`, onclick: () => browse({ kind: 'playlist', id: l.id }) }))) : tracks.map(trackRow);
+    const rows = lists ? lists.map((l) => el('li', { className: 'list' }, cover(l), el('div', {}, el('strong', { textContent: l.name })),
+      el('div', { className: 'acts' },
+        el('button', { className: 'quiet', textContent: 'Ouvrir', ariaLabel: `Ouvrir ${l.name}`, onclick: () => browse({ kind: 'playlist', id: l.id, name: l.name }) }),
+        addAllButton(l)))) : tracks.map(trackRow);
     $('results').append(...rows);
     note($('results').children.length ? null : next.kind === 'current' ? `Lance un titre dans ${SERVICE_NAMES[me().service]}, puis reviens ici.` : 'Rien ici pour l’instant.');
     $('more').hidden = more == null;

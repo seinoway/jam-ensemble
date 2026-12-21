@@ -50,7 +50,7 @@ const spotify = http.createServer(async (req, res) => {
   if (url.pathname === '/me/player/seek') { setTimeout(() => { u.s = { ...u.s, pos: Number(url.searchParams.get('position_ms')), at: Date.now() }; }, u.latency); return out(204); }
   if (url.pathname === '/me/player/recently-played') return out(200, { items: [{ track: spTrack(1) }, { track: spTrack(1) }, { track: spTrack(2) }] });
   if (url.pathname === '/me/playlists') return out(200, { items: [{ id: 'A'.repeat(22), name: 'Soirée' }], next: null });
-  if (url.pathname === `/playlists/${'A'.repeat(22)}/items`) return out(200, { items: [{ item: spTrack(4) }], next: null });
+  if (url.pathname === `/playlists/${'A'.repeat(22)}/items`) return out(200, { items: [{ item: spTrack(4) }, { item: spTrack(2) }], next: null });
   if (url.pathname === '/search') {
     const q = url.searchParams.get('q').toLowerCase();
     return out(200, { tracks: { items: SONGS.map((s, i) => [s, i]).filter(([s]) => q === `isrc:${s[3].toLowerCase()}` || `${s[0]} ${s[1]}`.toLowerCase().includes(q)).map(([, i]) => spTrack(i)) } });
@@ -77,7 +77,7 @@ const appleSite = https.createServer({ key: readFileSync(join(tmp, 'k')), cert: 
         const lib = (n, id, name, artistName, ms) => ({ id: 'i.' + n, attributes: { name, artistName, durationInMillis: ms, playParams: { id: 'i.' + n, catalogId: id } } });
         if (path === '/v1/me/library/songs') { if (p.sort) throw new Error('400'); return { data: { data: [lib(1, '901', 'Alors on danse', 'Stromae', 206400), lib(2, undefined, 'Fichier importé', 'moi', 1000)] } }; }
         if (path === '/v1/me/library/playlists') return { data: { data: [{ id: 'p.abc', attributes: { name: 'Ma playlist' } }] } };
-        if (path === '/v1/me/library/playlists/p.abc/tracks') return { data: { data: [lib(3, '902', 'One More Time', 'Daft Punk', 320400)] } };
+        if (path === '/v1/me/library/playlists/p.abc/tracks') return { data: { next: p.offset ? undefined : 'oui', data: p.offset ? [lib(4, '900', 'Papaoutai', 'Stromae', 232400)] : [lib(3, '902', 'One More Time', 'Daft Punk', 320400)] } };
         if (path === '/v1/catalog/{{storefrontId}}/songs/901') return { data: { data: [{ id: '901', attributes: { name: 'Alors on danse', artistName: 'Stromae', durationInMillis: 206400, isrc: 'FRUM70901385' } }] } };
         if (!path.startsWith('/v1/catalog')) throw new Error('404 ' + path); const song = { id: '904', attributes: { name: 'Bande organisée', artistName: '13 Organisé', albumName: 'Album', durationInMillis: 356000, isrc: 'FRX762000001' } };
         return { data: p['filter[isrc]'] ? { data: p['filter[isrc]'] === 'FRX762000001' ? [song] : [] } : { results: { songs: { data: /bande/i.test(p.term) ? [song] : [] } } } } } },
@@ -208,6 +208,19 @@ try {
   await lina.click('#add-current', { timeout: 15000 });
   await page.waitForSelector('#queue li:has-text("One More Time")');
   await until('Lina revient dans le jam', () => users.Lina.s.uri === uri(4));
+
+  // Playlist entière en un clic, depuis les deux services ; un titre choisi à la main passe avant.
+  page.on('dialog', (d) => d.accept());
+  await page.click('#clear'); await page.waitForSelector('#queue-card', { state: 'hidden' });
+  await page.click('#back'); await page.click('#results button:has-text("Tout ajouter")');
+  await page.waitForSelector('#toast:has-text("2 titres ajoutés")');
+  await lina.click('#add-all button'); await lina.waitForSelector('#toast:has-text("2 titres ajoutés")');
+  const titles = () => page.locator('#queue strong').allTextContents();
+  await until('ordre des playlists', async () => (await titles()).join() === 'One More Time,Papaoutai,Bande organisée,One More Time');
+  if (SHOTS) { await page.screenshot({ path: `${SHOTS}/playlist.png` }); await lina.click('#back'); await lina.waitForSelector('#results li.list'); await lina.screenshot({ path: `${SHOTS}/playlist-mobile.png`, fullPage: true }); }
+  await lina.fill('#q', 'Alors'); await lina.click('#results li:has-text("Alors on danse") button');
+  await until('titre à la main en premier', async () => (await titles())[0] === 'Alors on danse');
+  assert.equal(await lina.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'pas de débordement');
 
   // Compte Apple Music avec contrôle parental : on l'explique, et ça repart une fois levé.
   await page.click('#skip');

@@ -66,6 +66,16 @@ export async function appleLibrary(command, kind, id = '', offset = 0) {
   return { tracks: unique(items.map(appleSong)), next };
 }
 
+// Version courte d'un titre, pour envoyer une playlist sans dépasser la taille permise.
+export function shortAppleSong({ id, attributes: a }) {
+  const cut = (v) => (typeof v === 'string' ? v.slice(0, 200) : undefined);
+  const art = picture(a.artwork);
+  return { id, attributes: {
+    name: cut(a.name), artistName: cut(a.artistName), albumName: cut(a.albumName), durationInMillis: a.durationInMillis,
+    contentRating: a.contentRating, isrc: a.isrc, artwork: { url: art?.length < 400 ? art : undefined },
+  } };
+}
+
 // Fiche complète du catalogue (avec le code ISRC), pour retrouver le même titre sur Spotify.
 export async function fullAppleSong(command, song) {
   const r = await command('library', { path: `/v1/catalog/{{storefrontId}}/songs/${song.id}`, params: {} });
