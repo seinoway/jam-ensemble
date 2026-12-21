@@ -6,12 +6,17 @@
   let choice = saved();
   const isDark = () => (choice ? choice === 'dark' : system.matches);
   const root = document.documentElement;
-  // Habillage Spotify : retrouvé tout de suite quand on recharge la page du jam.
-  try { if (location.pathname.startsWith('/j/') && sessionStorage.getItem('jam-look') === 'spotify') root.dataset.service = 'spotify'; } catch { /* navigation privée */ }
+  // Couleur de la barre du navigateur, [clair, sombre], selon l'habillage.
+  const BARS = { spotify: ['#000000', '#000000'], apple: ['#F2F2F5', '#000000'] };
+  // Habillage du service écouté : retrouvé tout de suite quand on recharge la page du jam.
+  try {
+    const look = location.pathname.startsWith('/j/') && sessionStorage.getItem('jam-look');
+    if (look && BARS[look]) root.dataset.service = look;
+  } catch { /* navigation privée */ }
   const apply = () => {
     const dark = isDark();
     root.dataset.theme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name=theme-color]').content = root.dataset.service === 'spotify' ? '#000000' : dark ? '#0B1024' : '#E3ECF8';
+    document.querySelector('meta[name=theme-color]').content = (BARS[root.dataset.service] ?? ['#E3ECF8', '#0B1024'])[dark ? 1 : 0];
     const button = document.getElementById('theme');
     if (button) button.ariaLabel = button.title = dark ? 'Passer en mode clair' : 'Passer en mode sombre';
   };

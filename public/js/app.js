@@ -343,10 +343,10 @@ function renderQueue() {
   }));
 }
 
-// Habillage propre à Spotify, seulement chez les personnes qui écoutent dessus.
+// Habillage propre à chaque service : chacun voit celui du service qu'il écoute.
 function look(service) {
   const { dataset } = document.documentElement;
-  const wanted = service === 'spotify' ? 'spotify' : undefined;
+  const wanted = service in SERVICE_NAMES ? service : undefined;
   if (dataset.service === wanted) return;
   if (wanted) dataset.service = wanted; else delete dataset.service;
   try { wanted ? sessionStorage.setItem('jam-look', wanted) : sessionStorage.removeItem('jam-look'); } catch { /* navigation privée */ }
