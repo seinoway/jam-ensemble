@@ -179,7 +179,7 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
   color-scheme: dark;
 }
 [data-service=spotify] button, [data-service=spotify] .button { border-radius: 999px; font-weight: 700; }
-[data-service=spotify] button:not(.primary, .quiet, .theme) { border-width: 1px; }
+[data-service=spotify] button:not(.primary, .quiet, .theme, .icon) { border-width: 1px; }
 [data-service=spotify] input:not([type=range]), [data-service=spotify] select { border-radius: 999px; border-width: 1px; padding: 0 18px; }
 [data-service=spotify] h1, [data-service=spotify] h2, [data-service=spotify] .brand { font-weight: 700; letter-spacing: -.025em; }
 [data-service=spotify] .toast { border: 1px solid #626262; border-radius: 24px; }
@@ -207,10 +207,10 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
 [data-service=spotify] .setup { background: var(--mint); }
 
 /* Boutons des blocs de droite : dans les tons verts du bloc principal. */
-[data-service=spotify] .card:not(.now, .setup) button:not(.primary, .quiet) { border: 0; background: #D3F5DC; color: #04503E; }
-[data-service=spotify] .card:not(.now, .setup) button:not(.primary, .quiet):hover:not(:disabled) { background: #B4EDC4; }
-[data-service=spotify][data-theme=dark] .card:not(.now, .setup) button:not(.primary, .quiet) { background: rgb(85 227 135 / .17); color: #8CF0AE; }
-[data-service=spotify][data-theme=dark] .card:not(.now, .setup) button:not(.primary, .quiet):hover:not(:disabled) { background: rgb(85 227 135 / .28); }
+[data-service=spotify] .card:not(.now, .setup) button:not(.primary, .quiet, .icon) { border: 0; background: #D3F5DC; color: #04503E; }
+[data-service=spotify] .card:not(.now, .setup) button:not(.primary, .quiet, .icon):hover:not(:disabled) { background: #B4EDC4; }
+[data-service=spotify][data-theme=dark] .card:not(.now, .setup) button:not(.primary, .quiet, .icon) { background: rgb(85 227 135 / .17); color: #8CF0AE; }
+[data-service=spotify][data-theme=dark] .card:not(.now, .setup) button:not(.primary, .quiet, .icon):hover:not(:disabled) { background: rgb(85 227 135 / .28); }
 :root[data-service=spotify] .card:not(.now, .setup) .shelves button[aria-pressed=true]:not(.primary, .quiet) { background: #55E387; color: #000; }
 
 /* Chaque titre dans son encadré. */
@@ -239,10 +239,10 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
 }
 [data-service=apple] .card { border-radius: 24px; }
 [data-service=apple] button, [data-service=apple] .button { border-radius: 12px; font-weight: 600; }
-[data-service=apple] button:not(.primary, .quiet, .theme) { border: 0; background: rgb(212 0 42 / .1); color: #B80025; }
-[data-service=apple] button:not(.primary, .quiet, .theme):hover:not(:disabled) { background: rgb(212 0 42 / .18); }
-[data-service=apple][data-theme=dark] .card:not(.now, .setup) button:not(.primary, .quiet) { background: rgb(255 112 136 / .16); color: #FF8DA1; }
-[data-service=apple][data-theme=dark] .card:not(.now, .setup) button:not(.primary, .quiet):hover:not(:disabled) { background: rgb(255 112 136 / .26); }
+[data-service=apple] button:not(.primary, .quiet, .theme, .icon) { border: 0; background: rgb(212 0 42 / .1); color: #B80025; }
+[data-service=apple] button:not(.primary, .quiet, .theme, .icon):hover:not(:disabled) { background: rgb(212 0 42 / .18); }
+[data-service=apple][data-theme=dark] .card:not(.now, .setup) button:not(.primary, .quiet, .icon) { background: rgb(255 112 136 / .16); color: #FF8DA1; }
+[data-service=apple][data-theme=dark] .card:not(.now, .setup) button:not(.primary, .quiet, .icon):hover:not(:disabled) { background: rgb(255 112 136 / .26); }
 :root[data-service=apple] .shelves button[aria-pressed=true]:not(.primary, .quiet) { background: var(--fill); color: #fff; }
 [data-service=apple] h1, [data-service=apple] h2, [data-service=apple] .brand { font-weight: 700; letter-spacing: -.022em; }
 [data-service=apple] .toast { border: 0; border-radius: 16px; }
@@ -296,3 +296,6 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
   [data-service=apple] .room .now { padding: 34px; }
   [data-service=apple] .now-text h2 { font-size: 1.9rem; line-height: 1.1; }
 }
+
+/* Titre qu'on fait glisser dans la file : fond plein, pour ne pas voir au travers. */
+[data-service] .queue li.dragged:not(.single) { background: linear-gradient(var(--box), var(--box)), var(--card); }
