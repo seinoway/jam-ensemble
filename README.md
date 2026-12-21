@@ -31,7 +31,8 @@ Spotify exige que le propriétaire de l'app soit Premium : c'est donc à un de t
 1. Télécharge ce dépôt (**Code > Download ZIP**) et décompresse-le.
 2. Ouvre `chrome://extensions` et active le **Mode développeur**.
 3. **Charger l'extension non empaquetée**, puis choisis le dossier `extension`.
-4. Connecte-toi sur [music.apple.com](https://music.apple.com) et laisse l'onglet ouvert.
+4. Une fois ton jam ouvert, clique sur l'icône de l'extension Jam (menu puzzle en haut à droite) pour autoriser ton site. Elle refuse tous les autres.
+5. Connecte-toi sur [music.apple.com](https://music.apple.com) et laisse l'onglet ouvert.
 
 L'extension marche avec les adresses `onrender.com`, `trycloudflare.com` et `127.0.0.1`. Pour une autre adresse, ajoute-la dans `matches` de `extension/manifest.json`.
 
@@ -49,11 +50,19 @@ Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouver
 | Message | Solution |
 |---|---|
 | Son bloqué | Appuie une fois sur lecture dans l'onglet Apple Music, puis « Activer le son » |
+| À autoriser | Cliquer sur l'icône de l'extension Jam pendant que la page du jam est affichée |
 | Spotify fermé | Ouvrir l'app Spotify et lancer un titre une seconde ; l'app réessaie seule |
 | Non autorisé | Ajouter le compte dans **User Management** (étape 2.4) |
 | `INVALID_CLIENT: Invalid redirect URI` | L'adresse de retour ne correspond pas exactement |
 | Introuvable sur… | Le titre n'existe pas sur ce service : il est muet pour les personnes concernées |
 | Léger décalage | « Régler le décalage », utile avec une enceinte Bluetooth |
+
+## Sécurité
+
+- L'app ne voit aucun mot de passe. L'autorisation Spotify, limitée à la lecture, reste en mémoire et est effacée quand on clique **Quitter**, à la sortie du jam ou au redémarrage du serveur. Pour la retirer côté Spotify : [spotify.com/account/apps](https://www.spotify.com/account/apps).
+- Toute personne qui a le lien du jam peut y entrer et changer la musique : ne le publie pas.
+- Active la double authentification sur GitHub et Render : qui contrôle ces comptes contrôle l'app.
+- `node --test test/security.test.js` rejoue les attaques contre un serveur local.
 
 ## À savoir
 

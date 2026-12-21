@@ -102,6 +102,13 @@ try {
   const code = await until('code', async () => (await page.textContent('#room-code')) || null);
   await page.click('#use-apple');
   await page.waitForSelector('#me:not([hidden])');
+  // Sans accord explicite, l'extension refuse tout ; puis on simule le clic sur l'icône.
+  const refused = await page.evaluate(() => new Promise((done) => {
+    addEventListener('message', (e) => e.data?.jam === 'reply' && e.data.id === 9999 && done(e.data.result.error));
+    postMessage({ jam: 'command', id: 9999, cmd: 'pause' }, location.origin);
+  }));
+  assert.equal(refused, 'not-approved');
+  await geo.serviceWorkers()[0].evaluate(() => chrome.storage.local.set({ origin: 'http://127.0.0.1:4800' }));
 
   const friends = [];
   for (const name of ['Lina', 'Sam']) {

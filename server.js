@@ -16,14 +16,38 @@ const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const MAX_ROOMS = 200;
 const MAX_MEMBERS = 12;
 const ROOM_IDLE_MS = 2 * 3600e3;
+const MAX_SESSIONS = 5000;
+const MAX_SOCKETS = 6; // onglets par personne
 const MEMBER_GRACE_MS = 60e3; // temps laissé pour revenir après une coupure
+
+// ---------- Limites de débit ----------
+
+// Seau à jetons : `burst` d'un coup, puis `perSecond` en continu.
+function limiter(burst, perSecond) {
+  let left = burst;
+  let at = Date.now();
+  return () => {
+    const now = Date.now();
+    left = Math.min(burst, left + ((now - at) / 1000) * perSecond);
+    at = now;
+    if (left < 1) return false;
+    left--;
+    return true;
+  };
+}
+const allowNewRoom = limiter(40, 0.5); // tous visiteurs confondus
 
 // ---------- Sessions (un navigateur = une session) ----------
 
 const sessions = new Map(); // sid -> { id, spotify, login, seen }
 
+// Préfixe __Host- : un autre site hébergé au même endroit ne peut pas poser ce cookie.
+const isHttps = (req) => baseUrl(req).startsWith('https:');
+const COOKIE = /(?:^|;\s*)jam_sid=([\w-]{32})(?:;|$)/;
+const HOST_COOKIE = /(?:^|;\s*)__Host-jam_sid=([\w-]{32})(?:;|$)/;
+
 function sessionFrom(req) {
-  const sid = /(?:^|;\s*)jam_sid=([\w-]{32})/.exec(req.headers.cookie ?? '')?.[1];
+  const sid = (isHttps(req) ? HOST_COOKIE : COOKIE).exec(req.headers.cookie ?? '')?.[1];
   const s = sid && sessions.get(sid);
   if (s) s.seen = Date.now();
   return s || null;
@@ -33,10 +57,16 @@ function openSession(req, res) {
   let s = sessionFrom(req);
   if (!s) {
     const sid = randomBytes(24).toString('base64url');
-    s = { id: randomBytes(6).toString('base64url'), spotify: null, login: null, seen: Date.now() };
+    s = {
+      id: randomBytes(6).toString('base64url'), spotify: null, login: null, flash: null, sockets: 0, seen: Date.now(),
+      allowRoom: limiter(5, 1 / 30), allowSearch: limiter(25, 1), allowAdd: limiter(20, 0.5),
+    };
+    if (sessions.size >= MAX_SESSIONS) {
+      const idle = [...sessions].find(([, x]) => !x.spotify && !x.sockets);
+      if (idle) sessions.delete(idle[0]);
+    }
     sessions.set(sid, s);
-    const secure = baseUrl(req).startsWith('https:') ? '; Secure' : '';
-    res.setHeader('set-cookie', `jam_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`);
+    res.setHeader('set-cookie', `${isHttps(req) ? '__Host-' : ''}jam_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isHttps(req) ? '; Secure' : ''}`);
   }
   return s;
 }
@@ -50,14 +80,15 @@ function baseUrl(req) {
 // ---------- Jams ----------
 
 const rooms = new Map();
-const trackCache = new Map(); // résultats de recherche récents, par clé
 
-function remember(tracks) {
+// Résultats de recherche récents, propres à chaque jam : les titres peuvent
+// venir du navigateur d'un membre, ils ne doivent pas fuiter ailleurs.
+function remember({ trackCache }, tracks) {
   for (const t of tracks) {
     trackCache.delete(t.key);
     trackCache.set(t.key, t);
   }
-  while (trackCache.size > 3000) trackCache.delete(trackCache.keys().next().value);
+  while (trackCache.size > 500) trackCache.delete(trackCache.keys().next().value);
   return tracks;
 }
 
@@ -66,7 +97,7 @@ function createRoom() {
   let code;
   do code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
   while (rooms.has(code));
-  const room = { code, playback: new Playback(), members: new Map(), touched: Date.now(), pushed: -1 };
+  const room = { code, playback: new Playback(), members: new Map(), trackCache: new Map(), touched: Date.now(), pushed: -1 };
   rooms.set(code, room);
   return room;
 }
@@ -163,6 +194,8 @@ async function resolveQueue(room, service) {
 function dropMember(room, m) {
   room.members.delete(m.id);
   m.driver?.stop();
+  // Plus dans aucun jam : on oublie l'autorisation Spotify.
+  if (![...rooms.values()].some((r) => r.members.get(m.id))) m.session.spotify = null;
   broadcast(room);
 }
 
@@ -181,7 +214,8 @@ setInterval(() => {
       if (listening) m.leftAt = now;
       else if (now - m.leftAt > (m.service === 'spotify' ? 15 * 60e3 : MEMBER_GRACE_MS)) dropMember(room, m);
     }
-    if (!room.playback.playing && now - room.touched > ROOM_IDLE_MS) {
+    const idleLimit = room.members.size ? ROOM_IDLE_MS : 10 * 60e3;
+    if (!room.playback.playing && now - room.touched > idleLimit) {
       for (const m of [...room.members.values()]) dropMember(room, m);
       rooms.delete(room.code);
     }
@@ -216,11 +250,36 @@ async function file(res, path) {
   }
 }
 
+// Interdit tout script, cadre ou envoi vers un autre site que le nôtre.
+function protect(req, res) {
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('x-frame-options', 'DENY');
+  res.setHeader('referrer-policy', 'same-origin');
+  res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+  if (isHttps(req)) res.setHeader('strict-transport-security', 'max-age=31536000');
+  const host = new URL(baseUrl(req)).host;
+  // Avec la clé développeur facultative, le lecteur d'Apple tourne dans la page.
+  const apple = appleKeysReady();
+  const from = apple ? ' https://*.apple.com' : '';
+  res.setHeader('content-security-policy', [
+    "default-src 'self'", `script-src 'self'${apple ? ' https://js-cdn.music.apple.com' : ''}`, 'worker-src blob:',
+    `style-src 'self'${apple ? " 'unsafe-inline'" : ''}`, 'img-src https: data: \'self\'', `connect-src 'self' ws://${host} wss://${host}${from}`,
+    `media-src ${apple ? 'blob: https:' : "'none'"}`, `frame-src ${apple ? 'https://*.apple.com' : "'none'"}`,
+    "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join('; '));
+}
+
+// Vrai si la navigation part d'une de nos pages, pas d'un lien posé ailleurs.
+function fromOurPage(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site) return site === 'same-origin';
+  try { return new URL(req.headers.referer).host === new URL(baseUrl(req)).host; } catch { return false; }
+}
+
 const cleanCode = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 
 async function handle(req, res) {
-  res.setHeader('x-content-type-options', 'nosniff');
-  res.setHeader('x-frame-options', 'DENY');
+  protect(req, res);
   const url = new URL(req.url, 'http://x');
   const path = url.pathname;
   const base = baseUrl(req);
@@ -230,7 +289,8 @@ async function handle(req, res) {
     return redirect(res, base.replace('//localhost', '//127.0.0.1') + req.url);
   }
   if (path === '/api/rooms' && req.method === 'POST') {
-    openSession(req, res);
+    const s = openSession(req, res);
+    if (!s.allowRoom() || !allowNewRoom()) return json(res, 429, { error: 'Trop de jams créés, attends une minute.' });
     const room = createRoom();
     return room ? json(res, 200, { code: room.code }) : json(res, 503, { error: 'Trop de jams ouverts, réessaie plus tard.' });
   }
@@ -239,7 +299,10 @@ async function handle(req, res) {
   if (path === '/healthz') return json(res, 200, { ok: true });
   if (path === '/api/config') {
     const s = openSession(req, res);
+    const flash = s.flash; // résultat de la connexion Spotify, montré une fois
+    s.flash = null;
     return json(res, 200, {
+      flash,
       spotifyReady: Boolean(spotifyClientId()),
       spotifyConnected: Boolean(s.spotify),
       spotifyName: s.spotify?.name ?? null,
@@ -250,7 +313,9 @@ async function handle(req, res) {
   if (path === '/api/search') return search(req, res, url);
 
   if (path === '/auth/spotify/login') {
-    if (!spotifyClientId()) return redirect(res, '/?erreur=spotify-config');
+    if (!spotifyClientId()) return redirect(res, '/');
+    // Sinon un lien piégé pourrait relier ton Spotify au jam d'un inconnu.
+    if (!fromOurPage(req)) return redirect(res, '/');
     const s = openSession(req, res);
     const login = startLogin(`${base}/auth/spotify/callback`);
     s.login = { state: login.state, verifier: login.verifier, room: cleanCode(url.searchParams.get('room')) };
@@ -259,7 +324,10 @@ async function handle(req, res) {
   if (path === '/auth/spotify/callback') {
     const s = sessionFrom(req);
     const login = s?.login;
-    const back = (error) => redirect(res, `${login?.room ? `/j/${login.room}` : '/'}${error ? `?erreur=${encodeURIComponent(error)}` : '?spotify=ok'}`);
+    const back = (error) => {
+      if (s) s.flash = error ? { error } : { spotify: login.room };
+      redirect(res, login?.room ? `/j/${login.room}` : '/');
+    };
     if (!login || url.searchParams.get('state') !== login.state) return back('La connexion a expiré, recommence.');
     s.login = null;
     if (!url.searchParams.get('code')) return back('Connexion Spotify annulée.');
@@ -289,14 +357,15 @@ async function search(req, res, url) {
   const room = rooms.get(cleanCode(url.searchParams.get('room')));
   const m = s && room?.members.get(s.id);
   if (!m) return json(res, 403, { error: 'Rejoins d’abord le jam.' });
+  if (!s.allowSearch()) return json(res, 429, { error: 'Doucement, réessaie dans quelques secondes.' });
   const q = (url.searchParams.get('q') ?? '').trim().slice(0, 300);
   if (!q) return json(res, 200, { tracks: [] });
   const account = spotifyAccount(room, s);
   try {
     const link = parseLink(q);
-    if (link) return json(res, 200, { tracks: remember([await lookup(link, account)].filter(Boolean)) });
+    if (link) return json(res, 200, { tracks: remember(room, [await lookup(link, account)].filter(Boolean)) });
     const useSpotify = m.service === 'spotify' && s.spotify;
-    return json(res, 200, { tracks: remember(await (useSpotify ? searchSpotify(s.spotify, q) : searchApple(q, 12, appleRemote(room, s)))) });
+    return json(res, 200, { tracks: remember(room, await (useSpotify ? searchSpotify(s.spotify, q) : searchApple(q, 12, appleRemote(room, s)))) });
   } catch (e) {
     return json(res, 502, { error: e.message });
   }
@@ -318,7 +387,7 @@ server.on('upgrade', (req, socket, head) => {
   const session = sessionFrom(req);
   let sameSite = false;
   try { sameSite = new URL(req.headers.origin).host === new URL(baseUrl(req)).host; } catch { /* pas d'origine */ }
-  if (req.url !== '/ws' || !session || !sameSite) {
+  if (req.url !== '/ws' || !session || !sameSite || session.sockets >= MAX_SOCKETS) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
   }
@@ -328,11 +397,14 @@ server.on('upgrade', (req, socket, head) => {
 function connect(ws, session) {
   let room = null;
   let me = null;
+  const allowMessage = limiter(200, 30);
+  session.sockets++;
   ws.alive = true;
   ws.on('pong', () => { ws.alive = true; });
   ws.on('error', () => {});
 
   ws.on('message', async (raw) => {
+    if (!allowMessage()) return ws.terminate();
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
     try {
@@ -345,6 +417,7 @@ function connect(ws, session) {
   });
 
   ws.on('close', () => {
+    session.sockets--;
     if (!me) return;
     me.sockets.delete(ws);
     if (me.appleSocket === ws) {
@@ -421,7 +494,8 @@ function connect(ws, session) {
         return broadcastSoon(room);
       }
       case 'add': {
-        const source = trackCache.get(msg.key);
+        if (!session.allowAdd()) throw new Error('Doucement, réessaie dans quelques secondes.');
+        const source = room.trackCache.get(msg.key);
         if (!source) throw new Error('Recherche expirée, relance-la.');
         const { key, ...track } = source;
         const services = new Set([...room.members.values()].map((m) => m.service).filter(Boolean));

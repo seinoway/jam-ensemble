@@ -8,7 +8,17 @@ async function appleTab() {
   return tabs.find((t) => t.audible) ?? tabs[0] ?? null;
 }
 
-async function run({ cmd, args }) {
+// Un seul site peut piloter la musique : celui où tu as cliqué sur l'icône.
+chrome.action.onClicked.addListener(async (tab) => {
+  let origin;
+  try { origin = new URL(tab.url).origin; } catch { return; }
+  await chrome.storage.local.set({ origin });
+  await chrome.action.setBadgeText({ tabId: tab.id, text: 'OK' });
+});
+
+async function run({ cmd, args }, sender) {
+  const { origin } = await chrome.storage.local.get('origin');
+  if (!origin || sender.origin !== origin) return { error: 'not-approved' };
   if (!COMMANDS.has(cmd)) return { error: 'error', message: 'Commande inconnue' };
   const tab = await appleTab();
   if (cmd === 'open') {
@@ -25,6 +35,6 @@ async function run({ cmd, args }) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return false;
-  run(msg).then(reply, (e) => reply({ error: 'error', message: String(e?.message ?? e) }));
+  run(msg, sender).then(reply, (e) => reply({ error: 'error', message: String(e?.message ?? e) }));
   return true;
 });

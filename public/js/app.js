@@ -100,8 +100,8 @@ function onMessage(m) {
 
 function onWelcome(m) {
   myId = m.id;
-  const params = new URLSearchParams(location.search);
-  if (params.get('spotify') === 'ok') { history.replaceState(null, '', `/j/${code}`); send({ type: 'service', service: 'spotify' }); return; }
+  // Retour de la connexion Spotify, confirmé par le serveur (jamais par l'adresse).
+  if (config.flash?.spotify === code) { config.flash = null; send({ type: 'service', service: 'spotify' }); return; }
   if (m.service === 'apple' && apple) {
     // Reconnexion : ce lecteur reprend la main.
     send({ type: 'service', service: 'apple' });
@@ -196,7 +196,7 @@ const STATUS = {
 const SHORT = {
   idle: 'prêt', paused: 'en pause', starting: 'se lance…', unavailable: 'titre absent', detached: 'à part',
   'no-device': 'Spotify fermé', 'no-tab': 'Apple Music fermé', gesture: 'son bloqué', 'signed-out': 'déconnecté',
-  premium: 'sans Premium', auth: 'à reconnecter', 'not-allowed': 'non autorisé', busy: 'patiente…', 'not-ready': 'charge…',
+  'not-approved': 'à autoriser', premium: 'sans Premium', auth: 'à reconnecter', 'not-allowed': 'non autorisé', busy: 'patiente…', 'not-ready': 'charge…',
 };
 const signed = (ms) => (Math.abs(ms) < 100 ? 'calé' : `${ms > 0 ? '+' : '−'}${(Math.abs(ms) / 1000).toLocaleString('fr', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} s`);
 
@@ -353,6 +353,7 @@ $('invite').onclick = async () => {
 };
 $('leave').onclick = () => {
   left = true;
+  config.spotifyConnected = false; // le serveur oublie l'autorisation
   send({ type: 'leave' });
   stopApple();
   goHome();
@@ -426,8 +427,7 @@ $('join').onclick = () => {
 
 async function start() {
   await loadConfig();
-  const error = new URLSearchParams(location.search).get('erreur');
-  if (error) { toast(error); history.replaceState(null, '', location.pathname); }
+  if (config.flash?.error) toast(config.flash.error);
   $('name').value = store.get('jam-name') ?? '';
   const invited = /^\/j\/([A-Za-z0-9]{6})$/.exec(location.pathname)?.[1]?.toUpperCase();
   if (invited && store.get('jam-name')) return enter(invited);

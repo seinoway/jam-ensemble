@@ -7,6 +7,7 @@ const MESSAGES = {
   'no-tab': 'Ouvre Apple Music dans un onglet et garde-le ouvert.',
   'not-ready': 'Apple Music charge encore, patiente un instant.',
   'signed-out': 'Connecte-toi à ton compte dans l’onglet Apple Music.',
+  'not-approved': 'Clique sur l’icône de l’extension Jam, en haut à droite du navigateur, pour autoriser ce site.',
   gesture: 'Le navigateur bloque le son : clique sur « Activer le son ».',
 };
 
