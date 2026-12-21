@@ -1,0 +1,468 @@
+import { createServer } from 'node:http';
+import { randomBytes, randomInt } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { Playback } from './lib/playback.js';
+import { SyncDriver } from './lib/sync-driver.js';
+import { SpotifyBackend, finishLogin, spotifyClientId, startLogin } from './lib/spotify.js';
+import { appleKeysReady, appleToken, lookup, parseLink, resolve, searchApple, searchSpotify } from './lib/catalog.js';
+
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const PORT = Number(process.env.PORT ?? 3000);
+const FIXED_URL = (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const MAX_ROOMS = 200;
+const MAX_MEMBERS = 12;
+const ROOM_IDLE_MS = 2 * 3600e3;
+const MEMBER_GRACE_MS = 60e3; // temps laissé pour revenir après une coupure
+
+// ---------- Sessions (un navigateur = une session) ----------
+
+const sessions = new Map(); // sid -> { id, spotify, login, seen }
+
+function sessionFrom(req) {
+  const sid = /(?:^|;\s*)jam_sid=([\w-]{32})/.exec(req.headers.cookie ?? '')?.[1];
+  const s = sid && sessions.get(sid);
+  if (s) s.seen = Date.now();
+  return s || null;
+}
+
+function openSession(req, res) {
+  let s = sessionFrom(req);
+  if (!s) {
+    const sid = randomBytes(24).toString('base64url');
+    s = { id: randomBytes(6).toString('base64url'), spotify: null, login: null, seen: Date.now() };
+    sessions.set(sid, s);
+    const secure = baseUrl(req).startsWith('https:') ? '; Secure' : '';
+    res.setHeader('set-cookie', `jam_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`);
+  }
+  return s;
+}
+
+function baseUrl(req) {
+  if (FIXED_URL) return FIXED_URL;
+  const proto = String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim();
+  return `${proto === 'https' ? 'https' : 'http'}://${req.headers.host}`;
+}
+
+// ---------- Jams ----------
+
+const rooms = new Map();
+const trackCache = new Map(); // résultats de recherche récents, par clé
+
+function remember(tracks) {
+  for (const t of tracks) {
+    trackCache.delete(t.key);
+    trackCache.set(t.key, t);
+  }
+  while (trackCache.size > 3000) trackCache.delete(trackCache.keys().next().value);
+  return tracks;
+}
+
+function createRoom() {
+  if (rooms.size >= MAX_ROOMS) return null;
+  let code;
+  do code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
+  while (rooms.has(code));
+  const room = { code, playback: new Playback(), members: new Map(), touched: Date.now(), pushed: -1 };
+  rooms.set(code, room);
+  return room;
+}
+
+const spotifyAccount = (room, preferred) =>
+  preferred?.spotify ?? [...room.members.values()].find((m) => m.session.spotify)?.session.spotify ?? null;
+
+// Passe par le navigateur d'une personne sur Apple Music pour chercher un titre.
+let nextLookup = 1;
+function appleRemote(room, preferred) {
+  const members = [...room.members.values()].filter((m) => m.appleSocket);
+  const m = members.find((x) => x.session === preferred) ?? members[0];
+  if (!m) return null;
+  return (query) => new Promise((done, fail) => {
+    const id = nextLookup++;
+    const timer = setTimeout(() => { m.lookups.delete(id); fail(new Error('délai')); }, 6000);
+    m.lookups.set(id, (songs) => { clearTimeout(timer); m.lookups.delete(id); done(songs); });
+    send(m.appleSocket, { type: 'lookup', id, query });
+  });
+}
+
+function memberView(m) {
+  return {
+    id: m.id, name: m.name, service: m.service, online: m.sockets.size > 0,
+    status: m.status, message: m.message, driftMs: m.driftMs, offsetMs: m.offsetMs,
+    device: m.backend?.devices.find((d) => d.id === m.backend.deviceId)?.name ?? null,
+  };
+}
+
+function snapshot(room) {
+  const p = room.playback;
+  return { type: 'state', code: room.code, target: p.target(), queue: p.queue, members: [...room.members.values()].map(memberView) };
+}
+
+const send = (ws, msg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); };
+
+function broadcast(room) {
+  const data = JSON.stringify(snapshot(room));
+  for (const m of room.members.values()) for (const ws of m.sockets) if (ws.readyState === ws.OPEN) ws.send(data);
+}
+
+// Regroupe les rafales de mises à jour de statut.
+function broadcastSoon(room) {
+  room.timer ??= setTimeout(() => { room.timer = null; broadcast(room); }, 150);
+}
+
+// Diffuse l'état et, si la lecture a changé, repointe les lecteurs Spotify.
+function commit(room) {
+  room.touched = Date.now();
+  if (room.pushed !== room.playback.rev) {
+    room.pushed = room.playback.rev;
+    for (const m of room.members.values()) m.driver?.setTarget(room.playback.target());
+  }
+  broadcast(room);
+}
+
+function setStatus(room, m, { status, message = null, driftMs = null }) {
+  m.status = status;
+  m.message = message;
+  m.driftMs = driftMs;
+  broadcastSoon(room);
+}
+
+async function setService(room, m, service) {
+  if (m.service === service && (service !== 'spotify' || m.driver)) return;
+  const old = m.driver;
+  m.driver = m.backend = null;
+  m.appleSocket = null;
+  m.service = service;
+  setStatus(room, m, { status: 'idle' });
+  await old?.stop();
+  if (m.service !== service) return;
+  if (service === 'spotify') {
+    m.backend = new SpotifyBackend(m.session.spotify);
+    m.driver = new SyncDriver({ service: 'spotify', backend: m.backend, onStatus: (s) => m.service === 'spotify' && setStatus(room, m, s) });
+    m.driver.setOffset(m.offsetMs);
+    m.driver.setTarget(room.playback.target());
+  }
+  if (service) resolveQueue(room, service).catch((e) => console.error('resolveQueue', e.message));
+}
+
+// Un nouveau service arrive : on lui cherche les titres déjà dans le jam.
+async function resolveQueue(room, service) {
+  const { current, queue } = room.playback;
+  for (const t of [current, ...queue]) {
+    if (!t || t[service]) continue;
+    const found = await resolve(t, service, spotifyAccount(room), appleRemote(room)).catch(() => false);
+    if (!found) continue;
+    if (t === room.playback.current) room.playback.rev++;
+    commit(room);
+  }
+}
+
+function dropMember(room, m) {
+  room.members.delete(m.id);
+  m.driver?.stop();
+  broadcast(room);
+}
+
+setInterval(() => {
+  for (const room of rooms.values()) if (room.playback.tick()) commit(room);
+}, 200).unref();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    for (const m of [...room.members.values()]) {
+      if (m.sockets.size) { room.touched = now; continue; }
+      // Un ami Spotify peut fermer la page et verrouiller son téléphone : la
+      // musique continue, donc il reste membre tant qu'il écoute vraiment.
+      const listening = m.service === 'spotify' && !m.driver?.detached && room.playback.playing;
+      if (listening) m.leftAt = now;
+      else if (now - m.leftAt > (m.service === 'spotify' ? 15 * 60e3 : MEMBER_GRACE_MS)) dropMember(room, m);
+    }
+    if (!room.playback.playing && now - room.touched > ROOM_IDLE_MS) {
+      for (const m of [...room.members.values()]) dropMember(room, m);
+      rooms.delete(room.code);
+    }
+  }
+  const inRoom = new Set([...rooms.values()].flatMap((r) => [...r.members.values()].map((m) => m.session)));
+  for (const [sid, s] of sessions) if (!inRoom.has(s) && now - s.seen > 24 * 3600e3) sessions.delete(sid);
+}, 10e3).unref();
+
+// ---------- HTTP ----------
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json',
+};
+// Fichiers partagés entre le serveur, la page et l'extension.
+const SHARED = { '/js/sync-driver.js': 'lib/sync-driver.js', '/js/apple-command.js': 'extension/apple-command.js' };
+
+const json = (res, status, body) => {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(body));
+};
+const redirect = (res, to) => { res.writeHead(302, { location: to, 'cache-control': 'no-store' }); res.end(); };
+
+async function file(res, path) {
+  try {
+    const data = await readFile(path);
+    res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+    res.end(data);
+  } catch {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('Introuvable');
+  }
+}
+
+const cleanCode = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+
+async function handle(req, res) {
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('x-frame-options', 'DENY');
+  const url = new URL(req.url, 'http://x');
+  const path = url.pathname;
+  const base = baseUrl(req);
+
+  // Spotify refuse « localhost » comme adresse de retour, mais accepte 127.0.0.1.
+  if (!FIXED_URL && /^localhost(:|$)/.test(req.headers.host ?? '')) {
+    return redirect(res, base.replace('//localhost', '//127.0.0.1') + req.url);
+  }
+  if (path === '/api/rooms' && req.method === 'POST') {
+    openSession(req, res);
+    const room = createRoom();
+    return room ? json(res, 200, { code: room.code }) : json(res, 503, { error: 'Trop de jams ouverts, réessaie plus tard.' });
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Méthode non autorisée' });
+
+  if (path === '/healthz') return json(res, 200, { ok: true });
+  if (path === '/api/config') {
+    const s = openSession(req, res);
+    return json(res, 200, {
+      spotifyReady: Boolean(spotifyClientId()),
+      spotifyConnected: Boolean(s.spotify),
+      spotifyName: s.spotify?.name ?? null,
+      redirectUri: `${base}/auth/spotify/callback`,
+      appleToken: appleKeysReady() ? appleToken(base) : null,
+    });
+  }
+  if (path === '/api/search') return search(req, res, url);
+
+  if (path === '/auth/spotify/login') {
+    if (!spotifyClientId()) return redirect(res, '/?erreur=spotify-config');
+    const s = openSession(req, res);
+    const login = startLogin(`${base}/auth/spotify/callback`);
+    s.login = { state: login.state, verifier: login.verifier, room: cleanCode(url.searchParams.get('room')) };
+    return redirect(res, login.url);
+  }
+  if (path === '/auth/spotify/callback') {
+    const s = sessionFrom(req);
+    const login = s?.login;
+    const back = (error) => redirect(res, `${login?.room ? `/j/${login.room}` : '/'}${error ? `?erreur=${encodeURIComponent(error)}` : '?spotify=ok'}`);
+    if (!login || url.searchParams.get('state') !== login.state) return back('La connexion a expiré, recommence.');
+    s.login = null;
+    if (!url.searchParams.get('code')) return back('Connexion Spotify annulée.');
+    try {
+      s.spotify = await finishLogin(url.searchParams.get('code'), login.verifier, `${base}/auth/spotify/callback`);
+      // Compte reconnecté en cours de jam : on relance le lecteur avec les nouveaux jetons.
+      for (const room of rooms.values()) {
+        const m = room.members.get(s.id);
+        if (m?.service === 'spotify') { await setService(room, m, null); await setService(room, m, 'spotify'); }
+      }
+      return back();
+    } catch (e) {
+      return back(e.message);
+    }
+  }
+
+  if (path === '/' || /^\/j\/[A-Za-z0-9]{1,8}$/.test(path)) return file(res, join(ROOT, 'public/index.html'));
+  if (SHARED[path]) return file(res, join(ROOT, SHARED[path]));
+  let rel;
+  try { rel = normalize(decodeURIComponent(path)); } catch { return json(res, 400, { error: 'Adresse invalide' }); }
+  if (rel.includes('..') || rel.includes('\0')) return json(res, 400, { error: 'Adresse invalide' });
+  return file(res, join(ROOT, 'public', rel));
+}
+
+async function search(req, res, url) {
+  const s = sessionFrom(req);
+  const room = rooms.get(cleanCode(url.searchParams.get('room')));
+  const m = s && room?.members.get(s.id);
+  if (!m) return json(res, 403, { error: 'Rejoins d’abord le jam.' });
+  const q = (url.searchParams.get('q') ?? '').trim().slice(0, 300);
+  if (!q) return json(res, 200, { tracks: [] });
+  const account = spotifyAccount(room, s);
+  try {
+    const link = parseLink(q);
+    if (link) return json(res, 200, { tracks: remember([await lookup(link, account)].filter(Boolean)) });
+    const useSpotify = m.service === 'spotify' && s.spotify;
+    return json(res, 200, { tracks: remember(await (useSpotify ? searchSpotify(s.spotify, q) : searchApple(q, 12, appleRemote(room, s)))) });
+  } catch (e) {
+    return json(res, 502, { error: e.message });
+  }
+}
+
+const server = createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    console.error(e);
+    if (!res.headersSent) json(res, 500, { error: 'Erreur du serveur' });
+    else res.end();
+  });
+});
+
+// ---------- Temps réel ----------
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+
+server.on('upgrade', (req, socket, head) => {
+  const session = sessionFrom(req);
+  let sameSite = false;
+  try { sameSite = new URL(req.headers.origin).host === new URL(baseUrl(req)).host; } catch { /* pas d'origine */ }
+  if (req.url !== '/ws' || !session || !sameSite) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => connect(ws, session));
+});
+
+function connect(ws, session) {
+  let room = null;
+  let me = null;
+  ws.alive = true;
+  ws.on('pong', () => { ws.alive = true; });
+  ws.on('error', () => {});
+
+  ws.on('message', async (raw) => {
+    let msg;
+    try { msg = JSON.parse(raw); } catch { return; }
+    try {
+      if (msg?.type === 'clock') return send(ws, { type: 'clock', t0: msg.t0, server: Date.now() });
+      if (msg?.type === 'hello') return hello(msg);
+      if (me && room.members.get(me.id) === me) await action(msg);
+    } catch (e) {
+      send(ws, { type: 'error', message: e.message });
+    }
+  });
+
+  ws.on('close', () => {
+    if (!me) return;
+    me.sockets.delete(ws);
+    if (me.appleSocket === ws) {
+      me.appleSocket = null;
+      setStatus(room, me, { status: 'idle' });
+    }
+    if (!me.sockets.size) me.leftAt = Date.now();
+    broadcastSoon(room);
+  });
+
+  function hello(msg) {
+    if (me) return;
+    const found = rooms.get(cleanCode(msg.code));
+    if (!found) return send(ws, { type: 'gone' });
+    let m = found.members.get(session.id);
+    if (!m) {
+      if (found.members.size >= MAX_MEMBERS) throw new Error('Ce jam est complet.');
+      m = { id: session.id, session, service: null, sockets: new Set(), status: 'idle', message: null, driftMs: null, offsetMs: 0, driver: null, backend: null, appleSocket: null, lookups: new Map() };
+      found.members.set(m.id, m);
+    }
+    m.name = String(msg.name ?? '').trim().slice(0, 24) || m.name || session.spotify?.name || 'Invité';
+    m.sockets.add(ws);
+    room = found;
+    me = m;
+    room.touched = Date.now();
+    send(ws, { type: 'welcome', id: m.id, service: m.service });
+    broadcast(room);
+  }
+
+  async function action(msg) {
+    const p = room.playback;
+    let changed = false;
+    switch (msg.type) {
+      case 'service': {
+        const service = ['spotify', 'apple'].includes(msg.service) ? msg.service : null;
+        if (service === 'spotify' && !session.spotify) throw new Error('Connecte d’abord ton compte Spotify.');
+        await setService(room, me, service);
+        return broadcast(room);
+      }
+      // Côté Apple Music, un seul onglet joue : le dernier qui se déclare.
+      case 'apple-player': {
+        if (me.service !== 'apple') return;
+        if (me.appleSocket && me.appleSocket !== ws) send(me.appleSocket, { type: 'apple-elsewhere' });
+        me.appleSocket = ws;
+        return;
+      }
+      case 'lookup-result':
+        if (me.appleSocket === ws) me.lookups.get(msg.id)?.(msg.songs);
+        return;
+      case 'status': {
+        if (me.appleSocket !== ws) return;
+        return setStatus(room, me, {
+          status: String(msg.status).slice(0, 20),
+          message: msg.message ? String(msg.message).slice(0, 200) : null,
+          driftMs: Number.isFinite(msg.driftMs) ? Math.round(msg.driftMs) : null,
+        });
+      }
+      case 'offset': {
+        me.offsetMs = Math.min(2000, Math.max(-2000, Math.round(Number(msg.ms)) || 0));
+        me.driver?.setOffset(me.offsetMs);
+        return broadcastSoon(room);
+      }
+      case 'rejoin':
+        me.driver?.rejoin();
+        return;
+      case 'devices':
+        if (me.backend) send(ws, { type: 'devices', devices: await me.backend.refreshDevices(), chosen: me.backend.deviceId });
+        return;
+      case 'device': {
+        const d = me.backend?.devices.find((x) => x.id === msg.id);
+        if (!d) return;
+        me.backend.choose(d.id);
+        me.driver.rejoin();
+        return broadcastSoon(room);
+      }
+      case 'add': {
+        const source = trackCache.get(msg.key);
+        if (!source) throw new Error('Recherche expirée, relance-la.');
+        const { key, ...track } = source;
+        const services = new Set([...room.members.values()].map((m) => m.service).filter(Boolean));
+        for (const s of services) {
+          if (track[s]) continue;
+          await resolve(track, s, spotifyAccount(room, session), appleRemote(room, session)).catch((e) => console.error('resolve', e.message));
+        }
+        const item = p.add(track, me.name);
+        if (!item) throw new Error('La file est pleine.');
+        const missing = [...services].filter((s) => !track[s]).map((s) => (s === 'apple' ? 'Apple Music' : 'Spotify'));
+        send(ws, { type: 'added', title: item.title, missing });
+        changed = true;
+        break;
+      }
+      case 'remove': changed = p.remove(msg.id); break;
+      case 'up': changed = p.moveUp(msg.id); break;
+      case 'play-now': changed = p.playNow(msg.id); break;
+      case 'skip': changed = p.skip(msg.id); break;
+      case 'pause': changed = p.pause(); break;
+      case 'resume': changed = p.resume(); break;
+      case 'seek': changed = p.seek(msg.id, msg.ms); break;
+      case 'leave':
+        me.sockets.delete(ws);
+        dropMember(room, me);
+        ws.close();
+        return;
+    }
+    if (changed) commit(room);
+  }
+}
+
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.alive) { ws.terminate(); continue; }
+    ws.alive = false;
+    ws.ping();
+  }
+}, 25e3).unref();
+
+server.listen(PORT, () => {
+  console.log(`Jam prêt : ${FIXED_URL || `http://127.0.0.1:${PORT}`}`);
+  console.log(`  Spotify     : ${spotifyClientId() ? 'configuré' : 'à configurer (SPOTIFY_CLIENT_ID)'}`);
+  console.log(`  Apple Music : ${appleKeysReady() ? 'MusicKit (clé développeur)' : 'via l’extension Chrome'}`);
+});

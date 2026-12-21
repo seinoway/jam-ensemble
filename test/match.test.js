@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { bestMatch, coreTitle, score, versionTags } from '../lib/match.js';
+import { parseLink } from '../lib/catalog.js';
+
+const t = (title, artist, s, extra) => ({ title, artist, durationMs: s * 1000, ...extra });
+
+test('même titre malgré feat., accents et remaster', () => {
+  assert.ok(score(t('Bande organisée (feat. SCH)', 'Jul', 356), t('Bande Organisee', 'JUL, SCH', 357)) > 0.9);
+  assert.ok(score(t('Bohemian Rhapsody - Remastered 2011', 'Queen', 354), t('Bohemian Rhapsody', 'Queen', 355)) > 0.9);
+  assert.equal(coreTitle('(I Can’t Get No) Satisfaction'), 'satisfaction');
+  assert.equal(coreTitle('(Untitled)'), 'untitled');
+});
+test('écarte live, remix, karaoké et homonymes', () => {
+  const w = t('Papaoutai', 'Stromae', 232);
+  const good = t('papaoutai', 'Stromae', 232);
+  const bad = [t('Papaoutai (Live)', 'Stromae', 234), t('Papaoutai (Remix)', 'Stromae', 232), t('Papaoutai', 'Karaoke Stars', 232)];
+  assert.equal(bestMatch(w, [...bad, good]), good);
+  assert.equal(bestMatch(w, bad), null);
+});
+test('« Live Forever » n’est pas pris pour un live', () => {
+  assert.deepEqual(versionTags('Live Forever'), []);
+  assert.deepEqual(versionTags('Live Forever - Live at Wembley'), ['live']);
+});
+test('ISRC identique = certitude', () => {
+  assert.equal(score(t('A', 'x', 10, { isrc: 'FR1' }), t('Z', 'y', 99, { isrc: 'FR1' })), 1);
+});
+test('liens collés', () => {
+  assert.deepEqual(parseLink('https://open.spotify.com/intl-fr/track/4cOdK2wGLETKBW3PvgPWqT?si=x'), { service: 'spotify', id: '4cOdK2wGLETKBW3PvgPWqT' });
+  assert.deepEqual(parseLink('https://music.apple.com/fr/album/abc/1440650428?i=1440650711'), { service: 'apple', id: '1440650711' });
+  assert.deepEqual(parseLink('https://music.apple.com/fr/song/abc/1440650711'), { service: 'apple', id: '1440650711' });
+  assert.equal(parseLink('daft punk'), null);
+});
+test('collectif crédité autrement : accepté seulement avec même album et durée', () => {
+  const w = t('Bande organisée', 'Jul, SCH, Naps', 356, { album: '13 Organisé' });
+  assert.ok(score(w, t('Bande organisée', '13 Organisé', 356, { album: '13 Organisé' })) >= 0.7);
+  assert.equal(score(w, t('Bande Organisée', 'Sebastien Lewis', 356, { album: 'Single' })), 0);
+});
+test('préfère l’original à une édition spéciale', () => {
+  const w = t('Get Lucky (feat. Pharrell Williams and Nile Rodgers)', 'Daft Punk', 369);
+  const good = t('Get Lucky', 'Daft Punk', 369);
+  assert.equal(bestMatch(w, [t('Get Lucky (Drumless Edition) [feat. Pharrell Williams and Nile Rodgers]', 'Daft Punk', 369), good]), good);
+});

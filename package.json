@@ -1,0 +1,14 @@
+{
+  "name": "jam-ensemble",
+  "version": "1.0.0",
+  "description": "Écouter la même musique en même temps, entre Spotify et Apple Music.",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=22.9" },
+  "dependencies": { "ws": "^8.18.0" }
+}

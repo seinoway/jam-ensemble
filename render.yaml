@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: jam-ensemble
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: SPOTIFY_CLIENT_ID
+        sync: false

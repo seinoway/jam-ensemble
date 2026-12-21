@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="jam-app" content="1">
+<meta name="theme-color" content="#E3ECF8">
+<title>Jam, ensemble sur Spotify et Apple Music</title>
+<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="home" class="home" hidden>
+  <h1>Le même son,<br>au même moment.</h1>
+  <p class="lede">Un jam entre Spotify et Apple Music. Chacun écoute avec son propre abonnement.</p>
+  <form id="home-form" class="card stack">
+    <label>Ton prénom
+      <input id="name" maxlength="24" autocomplete="given-name" required>
+    </label>
+    <button class="primary" id="create" type="submit">Créer un jam</button>
+    <div class="join" id="join-row">
+      <label>Code reçu d’un ami
+        <input id="code" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false">
+      </label>
+      <button id="join" type="button">Rejoindre</button>
+    </div>
+  </form>
+</main>
+
+<div id="room" class="room" hidden>
+  <header class="bar">
+    <div class="code"><span>Jam</span> <strong id="room-code"></strong></div>
+    <button id="invite">Inviter</button>
+    <button id="leave" class="quiet">Quitter</button>
+  </header>
+
+  <section class="card setup" id="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title">Où écoutes-tu ?</h2>
+    <div class="services">
+      <button id="use-apple">Apple Music</button>
+      <button id="use-spotify">Spotify</button>
+    </div>
+    <div id="setup-help" class="help" hidden></div>
+  </section>
+
+  <div class="col">
+  <section class="card now" aria-labelledby="track-title">
+    <div class="now-head">
+      <img id="art" class="art" alt="" hidden>
+      <div class="now-text">
+        <h2 id="track-title">Rien pour l’instant</h2>
+        <p id="track-artist">Cherche un titre pour lancer le jam.</p>
+      </div>
+    </div>
+    <div id="lanes" class="lanes"></div>
+    <div class="times"><span id="elapsed">0:00</span><span id="total">0:00</span></div>
+    <input id="seek" class="seek" type="range" min="0" max="1000" value="0" aria-label="Position dans le titre" disabled>
+    <div class="controls">
+      <button id="toggle" class="primary" disabled>Lecture</button>
+      <button id="skip" disabled>Suivant</button>
+    </div>
+  </section>
+
+  <section class="card me" id="me" hidden aria-labelledby="me-title">
+    <h2 id="me-title">Ton lecteur</h2>
+    <p id="me-status" role="status"></p>
+    <div class="row">
+      <button id="fix" class="primary" hidden></button>
+      <button id="change-service" class="quiet">Changer de service</button>
+    </div>
+    <label id="device-row" hidden>Appareil Spotify
+      <select id="device"></select>
+    </label>
+    <details>
+      <summary>Régler le décalage</summary>
+      <label><span>Avance : <output id="offset-out">0 ms</output></span>
+        <input id="offset" type="range" min="-2000" max="2000" step="50" value="0">
+        <small>En retard sur tes amis (enceinte Bluetooth…) ? Pousse vers la droite.</small>
+      </label>
+    </details>
+  </section>
+
+  </div>
+
+  <div class="col">
+  <section class="card find" aria-labelledby="find-title">
+    <h2 id="find-title">Ajouter un titre</h2>
+    <input id="q" type="search" placeholder="Titre, artiste ou lien collé" aria-label="Titre, artiste ou lien collé" autocomplete="off" enterkeyhint="search">
+    <ul id="results" class="tracks"></ul>
+    <p id="search-note" class="note" hidden></p>
+  </section>
+
+  <section class="card queue" aria-labelledby="queue-title">
+    <h2 id="queue-title">À suivre</h2>
+    <ul id="queue" class="tracks"></ul>
+    <p id="queue-empty" class="note">La file est vide.</p>
+  </section>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

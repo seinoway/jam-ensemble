@@ -1,0 +1,74 @@
+// Pilote une instance MusicKit déjà connectée. Exécuté soit dans la page du jam
+// (clé développeur), soit dans l'onglet music.apple.com (extension) : la
+// fonction est injectée telle quelle, elle ne doit rien utiliser d'extérieur.
+export async function appleCommand(cmd, args = {}) {
+  const mk = window.MusicKit?.getInstance?.();
+  if (!mk) return { error: 'not-ready' };
+  if (!mk.isAuthorized && cmd !== 'catalog') return { error: 'signed-out' };
+
+  // Dans MusicKit : 1 chargement, 2 lecture, 3 pause, 6 saut, 8 attente, 9 blocage.
+  const BUFFERING = [1, 6, 8, 9];
+  const memo = (window.__jam ??= { loaded: null, seenId: null });
+  const itemId = () => mk.nowPlayingItem?.id ?? null;
+  const timeout = (p, ms, code) =>
+    Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error(code), { code })), ms))]);
+
+  const load = async (id) => {
+    if (memo.loaded === id && (!memo.seenId || memo.seenId === itemId())) return;
+    if (mk.playbackState === 2) await mk.pause();
+    try { mk.autoplayEnabled = false; mk.repeatMode = 0; } catch { /* selon la version */ }
+    memo.loaded = null;
+    await timeout(mk.setQueue({ song: id, startPlaying: false }), 10000, 'timeout');
+    memo.loaded = id;
+    memo.seenId = null;
+  };
+
+  try {
+    if (cmd === 'prepare') await load(args.id);
+    if (cmd === 'start') {
+      await load(args.id);
+      // Sans geste de l'utilisateur dans l'onglet, le navigateur bloque le son.
+      await timeout(Promise.resolve(mk.play()), 8000, 'gesture');
+      memo.seenId = itemId();
+      const pos = args.positionMs + (Date.now() - args.at);
+      if (args.positionMs > 300) await mk.seekToTime(pos / 1000);
+    }
+    // Recherche dans le catalogue complet, avec la session Apple Music ouverte.
+    if (cmd === 'catalog') {
+      const path = '/v1/catalog/{{storefrontId}}';
+      const r = args.isrc
+        ? await mk.api.music(`${path}/songs`, { 'filter[isrc]': args.isrc })
+        : await mk.api.music(`${path}/search`, { term: args.term, types: 'songs', limit: 25 });
+      const list = args.isrc ? r.data.data : r.data.results?.songs?.data;
+      return { songs: (list ?? []).map(({ id, attributes: a }) => ({ id, attributes: {
+        name: a.name, artistName: a.artistName, albumName: a.albumName, durationInMillis: a.durationInMillis,
+        contentRating: a.contentRating, isrc: a.isrc, url: a.url, artwork: { url: a.artwork?.url },
+      } })) };
+    }
+    if (cmd === 'pause') await mk.pause();
+    if (cmd === 'seek') await mk.seekToTime((args.positionMs + (Date.now() - args.at)) / 1000);
+    if (cmd === 'read') {
+      const state = mk.playbackState;
+      const audio = document.querySelector('audio#apple-music-player');
+      // L'élément audio est plus précis, mais son compteur peut continuer d'un
+      // titre à l'autre : on ne le croit que s'il est d'accord avec MusicKit.
+      const own = mk.currentPlaybackTime;
+      const exact = audio && !audio.paused && Math.abs(audio.currentTime - own) < 1.2;
+      const s = exact ? audio.currentTime : own;
+      const coarse = !exact && Number.isInteger(s);
+      return {
+        active: true,
+        playing: state === 2,
+        buffering: BUFFERING.includes(state),
+        sameTrack: memo.loaded === args.id && (!memo.seenId || memo.seenId === itemId()),
+        positionMs: s * 1000 + (coarse ? 500 : 0),
+        precisionMs: coarse ? 600 : 0,
+        at: Date.now(),
+      };
+    }
+    return { ok: true };
+  } catch (e) {
+    const gesture = e?.name === 'NotAllowedError' || e?.code === 'gesture';
+    return { error: gesture ? 'gesture' : 'error', message: String(e?.message ?? e).slice(0, 200) };
+  }
+}
