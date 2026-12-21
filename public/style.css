@@ -147,3 +147,63 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
 .guide li > * + * { margin-top: 10px; }
 .guide code { display: block; background: var(--sky); padding: 10px 12px; border-radius: 10px; overflow-wrap: anywhere; }
 .button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--fill); color: var(--on-fill); font-weight: 650; text-decoration: none; }
+
+/* ---------- Habillage Spotify : seulement pour qui écoute sur Spotify ----------
+   Fond noir, grands blocs arrondis, encadrés translucides, boutons en pilule.
+   Clair : blocs blancs. Sombre : blocs gris très foncé. La structure ne change pas. */
+:root[data-service=spotify] {
+  --sky: #000; --ink: #fff; --soft: #B3B3B3; --line: #626262; --night: #121212; --tomato: #C5F0C9;
+  --fill: #C5F0C9; --fill-hover: #fff; --on-fill: #000; --hover: rgb(255 255 255 / .12);
+  --violet: #4100F4; --mint: #C5F0C9;
+  color-scheme: dark;
+  font-family: "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+}
+[data-service=spotify] .card {
+  --card: #fff; --ink: #000; --soft: #5A5A5A; --line: #B8B8B8; --box: rgb(0 0 0 / .06); --sky: var(--box); --tomato: #A83200;
+  --field: #fff; --fill: #000; --fill-hover: #333; --on-fill: #fff; --hover: rgb(0 0 0 / .08);
+  color: var(--ink); color-scheme: light; border-radius: 28px;
+}
+[data-service=spotify][data-theme=dark] .card:not(.now, .setup) {
+  --card: #121212; --ink: #fff; --soft: #B3B3B3; --line: #626262; --box: rgb(255 255 255 / .08); --tomato: #FF9B73;
+  --field: #1F1F1F; --fill: #fff; --fill-hover: #DDD; --on-fill: #000; --hover: rgb(255 255 255 / .12);
+  color-scheme: dark;
+}
+[data-service=spotify] button, [data-service=spotify] .button { border-radius: 999px; font-weight: 700; }
+[data-service=spotify] button:not(.primary, .quiet, .theme) { border-width: 1px; }
+[data-service=spotify] input:not([type=range]), [data-service=spotify] select { border-radius: 999px; border-width: 1px; padding: 0 18px; }
+[data-service=spotify] h1, [data-service=spotify] h2, [data-service=spotify] .brand { font-weight: 700; letter-spacing: -.025em; }
+[data-service=spotify] .toast { border: 1px solid #626262; border-radius: 24px; }
+
+/* Bloc principal : dégradé tournant vert et aqua, texte noir. */
+[data-service=spotify] .now {
+  background: radial-gradient(circle at 44% 40%, rgb(255 255 255 / .5), transparent 32%), conic-gradient(from 160deg at 44% 40%, #E6F9E8, #C5F0C9 12%, #A9F2E3 30%, #8ADFCB 41%, #5DB8A0 49%, #4FE3C1 59%, #55E387 74%, #A6F3BD 90%, #E6F9E8);
+}
+[data-service=spotify] .now .now-text p, [data-service=spotify] .now .times { color: #10241C; }
+[data-service=spotify] .now button { border-color: #000; }
+[data-service=spotify] .now button:hover:not(:disabled) { background: rgb(0 0 0 / .1); }
+[data-service=spotify] .now button.primary, [data-service=spotify] .setup button.primary { background: var(--violet); border-color: var(--violet); color: #fff; }
+[data-service=spotify] .now button.primary:hover:not(:disabled), [data-service=spotify] .setup button.primary:hover:not(:disabled) { background: #2F00B3; }
+[data-service=spotify] .now :focus-visible { outline-color: #000; }
+[data-service=spotify] .now .seek { accent-color: #000; }
+[data-service=spotify] .art { border-radius: 20px; }
+[data-service=spotify] .people { border-top: 0; padding: 14px 16px; border-radius: 20px; background: rgb(255 255 255 / .55); }
+[data-service=spotify] .people li { color: #10241C; }
+[data-service=spotify] .people b { color: #000; }
+[data-service=spotify] .people li::before { border-color: #056952; }
+[data-service=spotify] .people li.on::before { background: #056952; }
+[data-service=spotify] .people li.warn { color: #8F2A00; }
+[data-service=spotify] .people li.warn::before { border-color: #8F2A00; }
+
+[data-service=spotify] .setup { background: var(--mint); }
+
+/* Chaque titre dans son encadré. */
+[data-service=spotify] .tracks { gap: 8px; }
+[data-service=spotify] .tracks li:not(.single) { border-top: 0; padding: 10px 12px; border-radius: 20px; background: var(--box); }
+[data-service=spotify] .tracks img, [data-service=spotify] .tracks .blank { border-radius: 12px; }
+
+@media (min-width: 860px) {
+  [data-service=spotify] .card { border-radius: 40px; }
+  [data-service=spotify] .room .card { padding: 28px; }
+  [data-service=spotify] .room .now { padding: 36px; }
+  [data-service=spotify] .now-text h2 { font-size: 1.9rem; line-height: 1.1; }
+}
