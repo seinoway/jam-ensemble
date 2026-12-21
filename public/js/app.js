@@ -236,10 +236,15 @@ const ALERTS = {
   detached: 'Tu as mis pause ou changé de titre de ton côté.',
   'no-device': 'Ouvre Spotify et lance n’importe quel titre : le jam prend le relais.',
 };
+const RESTRICTED = 'Ton compte Apple Music bloque les titres explicites. Dans Apple Music : ton compte > Réglages > Contrôle parental, désactive « Restrictions du contenu », puis recharge l’onglet.';
+// Une extension d'avant la 1.3.1 ne sait pas reconnaître ce blocage : on le propose.
+const alertFor = (m) => (m.status === 'restricted' ? RESTRICTED
+  : m.status === 'error' && m.service === 'apple' && state.target.track?.explicit ? `La lecture n’a pas démarré. Si Apple Music parle de restriction : ${RESTRICTED}`
+    : ALERTS[m.status] ?? m.message ?? '');
 const CALM = ['ok', 'idle', 'paused', 'starting', 'busy', 'not-ready'];
 const PEOPLE = {
   idle: 'prêt', paused: 'en pause', starting: 'arrive…', busy: 'arrive…', 'not-ready': 'arrive…', unavailable: 'titre absent', detached: 'en pause de son côté',
-  'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', premium: 'sans Premium',
+  'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', restricted: 'titre explicite bloqué', premium: 'sans Premium',
 };
 const statusOf = (m) => (!m.service ? 'choisit son service'
   : m.status === 'ok' ? (Math.abs(m.driftMs) < 1000 ? 'en rythme' : 'se recale…') : PEOPLE[m.status] ?? 'a un souci');
@@ -248,7 +253,7 @@ function fixFor(m) {
   if (m.status === 'detached') return ['Rejoindre le groupe', rejoin];
   if (m.status === 'auth') return ['Reconnecter Spotify', () => { location.href = `/auth/spotify/login?room=${code}`; }];
   if (m.status === 'no-device') return ['Ouvrir Spotify', () => window.open(state.target.track?.spotify?.url ?? 'https://open.spotify.com', '_blank', 'noopener')];
-  if (['no-tab', 'signed-out'].includes(m.status)) return ['Ouvrir Apple Music', () => extensionCommand('open')];
+  if (['no-tab', 'signed-out', 'restricted'].includes(m.status)) return ['Ouvrir Apple Music', () => extensionCommand('open')];
   if (m.status === 'gesture') return ['Activer le son', async () => { if (viaExtension) { await extensionCommand('open'); toast('Appuie une fois sur lecture dans l’onglet Apple Music.'); } rejoin(); }];
   if (m.status === 'error') return ['Réessayer', rejoin];
   // Page rechargée : le navigateur exige un clic pour relancer le son.
@@ -264,7 +269,7 @@ function renderMe(m) {
   const silent = m?.service === 'apple' && !apple;
   $('alert').hidden = !m?.service || choosing || (CALM.includes(m.status) && !silent);
   if (!m?.service) { devicesFor = null; return; }
-  $('alert-text').textContent = silent ? 'Le son n’est pas lancé dans cet onglet.' : ALERTS[m.status] ?? m.message ?? '';
+  $('alert-text').textContent = silent ? 'Le son n’est pas lancé dans cet onglet.' : alertFor(m);
   const fix = fixFor(m);
   $('fix').hidden = !fix;
   $('add-current').hidden = m.status !== 'detached' || silent;

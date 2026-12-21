@@ -19,6 +19,8 @@ export async function appleCommand(cmd, args = {}) {
     try { mk.autoplayEnabled = false; mk.repeatMode = 0; } catch { /* selon la version */ }
     memo.loaded = null;
     await timeout(mk.setQueue({ song: id, startPlaying: false }), 10000, 'timeout');
+    // Contrôle parental du compte : Apple retire le titre explicite de la file, sans erreur.
+    if (mk.restrictedEnabled && mk.queue?.isEmpty) throw Object.assign(new Error('restricted'), { code: 'restricted' });
     memo.loaded = id;
     memo.seenId = null;
   };
@@ -85,6 +87,7 @@ export async function appleCommand(cmd, args = {}) {
     }
     return { ok: true };
   } catch (e) {
+    if (e?.code === 'restricted' || e?.reason === 'CONTENT_RESTRICTED') return { error: 'restricted' };
     const gesture = e?.name === 'NotAllowedError' || e?.code === 'gesture';
     return { error: gesture ? 'gesture' : 'error', message: String(e?.message ?? e).slice(0, 200) };
   }

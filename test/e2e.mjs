@@ -71,7 +71,7 @@ const appleSite = https.createServer({ key: readFileSync(join(tmp, 'k')), cert: 
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end(`<title>Faux Apple Music</title><script>
     const w = ms => new Promise(r => setTimeout(r, ms));
-    const mk = { isAuthorized: true, playbackState: 0, nowPlayingItem: null, _p: 0, _a: 0, _q: null,
+    const mk = { isAuthorized: true, playbackState: 0, nowPlayingItem: null, _p: 0, _a: 0, _q: null, restrictedEnabled: false, queue: { isEmpty: true },
       get currentPlaybackTime() { return (this._p + (this.playbackState === 2 ? Date.now() - this._a : 0)) / 1000 },
       api: { async music(path, p) { await w(80);
         const lib = (n, id, name, artistName, ms) => ({ id: 'i.' + n, attributes: { name, artistName, durationInMillis: ms, playParams: { id: 'i.' + n, catalogId: id } } });
@@ -81,8 +81,8 @@ const appleSite = https.createServer({ key: readFileSync(join(tmp, 'k')), cert: 
         if (path === '/v1/catalog/{{storefrontId}}/songs/901') return { data: { data: [{ id: '901', attributes: { name: 'Alors on danse', artistName: 'Stromae', durationInMillis: 206400, isrc: 'FRUM70901385' } }] } };
         if (!path.startsWith('/v1/catalog')) throw new Error('404 ' + path); const song = { id: '904', attributes: { name: 'Bande organisée', artistName: '13 Organisé', albumName: 'Album', durationInMillis: 356000, isrc: 'FRX762000001' } };
         return { data: p['filter[isrc]'] ? { data: p['filter[isrc]'] === 'FRX762000001' ? [song] : [] } : { results: { songs: { data: /bande/i.test(p.term) ? [song] : [] } } } } } },
-      async setQueue({ song }) { await w(300); this._q = song; this._p = 0; this.playbackState = 0; this.nowPlayingItem = null },
-      async play() { await w(250); this.nowPlayingItem = { id: this._q }; this._a = Date.now(); this.playbackState = 2 },
+      async setQueue({ song }) { await w(300); this.queue.isEmpty = this.restrictedEnabled && song === '904'; this._q = this.queue.isEmpty ? null : song; this._p = 0; this.playbackState = 0; this.nowPlayingItem = null },
+      async play() { await w(250); if (!this._q) return; this.nowPlayingItem = { id: this._q }; this._a = Date.now(); this.playbackState = 2 },
       async pause() { this._p = this.currentPlaybackTime * 1000; this.playbackState = 3 },
       async seekToTime(s) { await w(150); this._p = s * 1000; this._a = Date.now() } };
     window.MusicKit = { getInstance: () => mk };
@@ -208,6 +208,19 @@ try {
   await lina.click('#add-current', { timeout: 15000 });
   await page.waitForSelector('#queue li:has-text("One More Time")');
   await until('Lina revient dans le jam', () => users.Lina.s.uri === uri(4));
+
+  // Compte Apple Music avec contrôle parental : on l'explique, et ça repart une fois levé.
+  await page.click('#skip');
+  await until('Geo entend un autre titre', async () => { const x = await apple(); return x.playing && x.q !== '904'; });
+  await music.evaluate(() => { MusicKit.getInstance().restrictedEnabled = true; });
+  await add(friends[0], 'Bande');
+  await page.click('#queue li:has-text("Bande organisée") button:has-text("Lire")');
+  await page.waitForSelector('#alert-text:has-text("Restrictions du contenu")', { timeout: 15000 });
+  assert.match(await page.textContent('#people'), /titre explicite bloqué/);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/restriction.png` });
+  await music.evaluate(() => { MusicKit.getInstance().restrictedEnabled = false; });
+  await page.waitForSelector('#people li.on:has-text("Geo (toi)")', { timeout: 15000 });
+  assert.equal((await apple()).q, '904');
   assert.deepEqual(errors, []);
   console.log('E2E : tout est bon.');
 } catch (e) { console.error(e); process.exitCode = 1; } finally {
