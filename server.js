@@ -13,6 +13,8 @@ const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
 const FIXED_URL = (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const CODE_LENGTH = 10; // ~8·10^14 possibilités : impossible à deviner
+const TOKEN_IDLE_MS = 30 * 60e3; // connexion Spotify sans jam : oubliée après ce délai
 const MAX_ROOMS = 200;
 const MAX_MEMBERS = 12;
 const ROOM_IDLE_MS = 2 * 3600e3;
@@ -35,7 +37,6 @@ function limiter(burst, perSecond) {
     return true;
   };
 }
-const allowNewRoom = limiter(40, 0.5); // tous visiteurs confondus
 
 // ---------- Sessions (un navigateur = une session) ----------
 
@@ -58,7 +59,7 @@ function openSession(req, res) {
   if (!s) {
     const sid = randomBytes(24).toString('base64url');
     s = {
-      id: randomBytes(6).toString('base64url'), spotify: null, login: null, flash: null, sockets: 0, seen: Date.now(),
+      id: randomBytes(6).toString('base64url'), spotify: null, spotifyAt: 0, login: null, loginEpoch: 0, flash: null, sockets: 0, seen: Date.now(),
       allowRoom: limiter(5, 1 / 30), allowSearch: limiter(25, 1), allowAdd: limiter(20, 0.5),
     };
     if (sessions.size >= MAX_SESSIONS) {
@@ -92,24 +93,41 @@ function remember({ trackCache }, tracks) {
   return tracks;
 }
 
-function createRoom() {
-  if (rooms.size >= MAX_ROOMS) return null;
-  let code;
-  do code = Array.from({ length: 6 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
-  while (rooms.has(code));
-  const room = { code, playback: new Playback(), members: new Map(), trackCache: new Map(), touched: Date.now(), pushed: -1 };
+const newCode = () => Array.from({ length: CODE_LENGTH }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join('');
+
+function createRoom(owner) {
+  if (rooms.size >= MAX_ROOMS) {
+    // Des jams vides créés en masse ne doivent bloquer personne.
+    const empty = [...rooms.values()].find((r) => !r.members.size);
+    if (!empty) return null;
+    rooms.delete(empty.code);
+  }
+  const code = newCode();
+  const room = { code, owner, oldCodes: new Set(), playback: new Playback(), members: new Map(), trackCache: new Map(), touched: Date.now(), pushed: -1 };
   rooms.set(code, room);
   return room;
 }
 
-const spotifyAccount = (room, preferred) =>
-  preferred?.spotify ?? [...room.members.values()].find((m) => m.session.spotify)?.session.spotify ?? null;
+// Après une exclusion, l'ancien code ne sert plus qu'aux membres déjà présents.
+function findRoom(code, session) {
+  return rooms.get(code) ?? [...rooms.values()].find((r) => r.oldCodes.has(code) && r.members.has(session.id)) ?? null;
+}
+
+// Son propre compte, sinon celui d'un membre qui a choisi d'écouter sur Spotify,
+// et dans une limite raisonnable.
+function spotifyAccount(room, preferred) {
+  if (preferred?.spotify) return preferred.spotify;
+  const lender = [...room.members.values()].find((m) => m.service === 'spotify' && m.session.spotify);
+  return lender?.allowLend() ? lender.session.spotify : null;
+}
 
 // Passe par le navigateur d'une personne sur Apple Music pour chercher un titre.
 let nextLookup = 1;
 function appleRemote(room, preferred) {
+  // Son propre navigateur, sinon celui du créateur du jam. Jamais celui d'un
+  // autre membre, qui pourrait répondre n'importe quoi.
   const members = [...room.members.values()].filter((m) => m.appleSocket);
-  const m = members.find((x) => x.session === preferred) ?? members[0];
+  const m = members.find((x) => x.session === preferred) ?? members.find((x) => x.id === room.owner);
   if (!m) return null;
   return (query) => new Promise((done, fail) => {
     const id = nextLookup++;
@@ -129,7 +147,7 @@ function memberView(m) {
 
 function snapshot(room) {
   const p = room.playback;
-  return { type: 'state', code: room.code, target: p.target(), queue: p.queue, members: [...room.members.values()].map(memberView) };
+  return { type: 'state', code: room.code, owner: room.owner, target: p.target(), queue: p.queue, members: [...room.members.values()].map(memberView) };
 }
 
 const send = (ws, msg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); };
@@ -169,7 +187,9 @@ async function setService(room, m, service) {
   m.service = service;
   setStatus(room, m, { status: 'idle' });
   await old?.stop();
-  if (m.service !== service) return;
+  // Parti ou exclu entre-temps : ne pas laisser un lecteur tourner dans son dos.
+  if (m.service !== service || room.members.get(m.id) !== m) return;
+  if (service === 'spotify' && !m.session.spotify) return;
   if (service === 'spotify') {
     m.backend = new SpotifyBackend(m.session.spotify);
     m.driver = new SyncDriver({ service: 'spotify', backend: m.backend, onStatus: (s) => m.service === 'spotify' && setStatus(room, m, s) });
@@ -191,11 +211,15 @@ async function resolveQueue(room, service) {
   }
 }
 
-function dropMember(room, m) {
+const inAnyRoom = (session) => [...rooms.values()].some((r) => r.members.has(session.id));
+
+// `cancelLogin` : départ voulu, une connexion Spotify en cours doit aussi être annulée.
+function dropMember(room, m, cancelLogin = false) {
   room.members.delete(m.id);
   m.driver?.stop();
   // Plus dans aucun jam : on oublie l'autorisation Spotify.
-  if (![...rooms.values()].some((r) => r.members.get(m.id))) m.session.spotify = null;
+  if (!inAnyRoom(m.session)) m.session.spotify = null;
+  if (cancelLogin) { m.session.login = null; m.session.loginEpoch++; }
   broadcast(room);
 }
 
@@ -221,7 +245,11 @@ setInterval(() => {
     }
   }
   const inRoom = new Set([...rooms.values()].flatMap((r) => [...r.members.values()].map((m) => m.session)));
-  for (const [sid, s] of sessions) if (!inRoom.has(s) && now - s.seen > 24 * 3600e3) sessions.delete(sid);
+  for (const [sid, s] of sessions) {
+    if (inRoom.has(s)) continue;
+    if (s.spotify && now - s.spotifyAt > TOKEN_IDLE_MS) s.spotify = null;
+    if (now - s.seen > 24 * 3600e3) sessions.delete(sid);
+  }
 }, 10e3).unref();
 
 // ---------- HTTP ----------
@@ -276,7 +304,7 @@ function fromOurPage(req) {
   try { return new URL(req.headers.referer).host === new URL(baseUrl(req)).host; } catch { return false; }
 }
 
-const cleanCode = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+const cleanCode = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
 
 async function handle(req, res) {
   protect(req, res);
@@ -290,8 +318,8 @@ async function handle(req, res) {
   }
   if (path === '/api/rooms' && req.method === 'POST') {
     const s = openSession(req, res);
-    if (!s.allowRoom() || !allowNewRoom()) return json(res, 429, { error: 'Trop de jams créés, attends une minute.' });
-    const room = createRoom();
+    if (!s.allowRoom()) return json(res, 429, { error: 'Trop de jams créés, attends une minute.' });
+    const room = createRoom(s.id);
     return room ? json(res, 200, { code: room.code }) : json(res, 503, { error: 'Trop de jams ouverts, réessaie plus tard.' });
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Méthode non autorisée' });
@@ -332,7 +360,11 @@ async function handle(req, res) {
     s.login = null;
     if (!url.searchParams.get('code')) return back('Connexion Spotify annulée.');
     try {
-      s.spotify = await finishLogin(url.searchParams.get('code'), login.verifier, `${base}/auth/spotify/callback`);
+      const epoch = s.loginEpoch;
+      const account = await finishLogin(url.searchParams.get('code'), login.verifier, `${base}/auth/spotify/callback`);
+      if (s.loginEpoch !== epoch) return back('Tu as quitté le jam : connexion Spotify annulée.');
+      s.spotify = account;
+      s.spotifyAt = Date.now();
       // Compte reconnecté en cours de jam : on relance le lecteur avec les nouveaux jetons.
       for (const room of rooms.values()) {
         const m = room.members.get(s.id);
@@ -344,7 +376,7 @@ async function handle(req, res) {
     }
   }
 
-  if (path === '/' || /^\/j\/[A-Za-z0-9]{1,8}$/.test(path)) return file(res, join(ROOT, 'public/index.html'));
+  if (path === '/' || /^\/j\/[A-Za-z0-9-]{1,14}$/.test(path)) return file(res, join(ROOT, 'public/index.html'));
   if (SHARED[path]) return file(res, join(ROOT, SHARED[path]));
   let rel;
   try { rel = normalize(decodeURIComponent(path)); } catch { return json(res, 400, { error: 'Adresse invalide' }); }
@@ -354,8 +386,8 @@ async function handle(req, res) {
 
 async function search(req, res, url) {
   const s = sessionFrom(req);
-  const room = rooms.get(cleanCode(url.searchParams.get('room')));
-  const m = s && room?.members.get(s.id);
+  const room = s && findRoom(cleanCode(url.searchParams.get('room')), s);
+  const m = room?.members.get(s.id);
   if (!m) return json(res, 403, { error: 'Rejoins d’abord le jam.' });
   if (!s.allowSearch()) return json(res, 429, { error: 'Doucement, réessaie dans quelques secondes.' });
   const q = (url.searchParams.get('q') ?? '').trim().slice(0, 300);
@@ -384,6 +416,10 @@ const server = createServer((req, res) => {
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
 server.on('upgrade', (req, socket, head) => {
+  // Node n'écoute plus les erreurs de ce socket : sans ceci, une coupure
+  // brutale du client arrêterait tout le serveur.
+  const onError = () => socket.destroy();
+  socket.on('error', onError);
   const session = sessionFrom(req);
   let sameSite = false;
   try { sameSite = new URL(req.headers.origin).host === new URL(baseUrl(req)).host; } catch { /* pas d'origine */ }
@@ -391,6 +427,7 @@ server.on('upgrade', (req, socket, head) => {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
   }
+  socket.off('error', onError); // « ws » pose sa propre surveillance
   wss.handleUpgrade(req, socket, head, (ws) => connect(ws, session));
 });
 
@@ -430,12 +467,16 @@ function connect(ws, session) {
 
   function hello(msg) {
     if (me) return;
-    const found = rooms.get(cleanCode(msg.code));
-    if (!found) return send(ws, { type: 'gone' });
+    const found = findRoom(cleanCode(msg.code), session);
+    if (!found) {
+      // Un seul essai par connexion.
+      send(ws, { type: 'gone' });
+      return ws.close();
+    }
     let m = found.members.get(session.id);
     if (!m) {
       if (found.members.size >= MAX_MEMBERS) throw new Error('Ce jam est complet.');
-      m = { id: session.id, session, service: null, sockets: new Set(), status: 'idle', message: null, driftMs: null, offsetMs: 0, driver: null, backend: null, appleSocket: null, lookups: new Map() };
+      m = { id: session.id, session, service: null, sockets: new Set(), status: 'idle', message: null, driftMs: null, offsetMs: 0, driver: null, backend: null, appleSocket: null, lookups: new Map(), allowLend: limiter(60, 2) };
       found.members.set(m.id, m);
     }
     m.name = String(msg.name ?? '').trim().slice(0, 24) || m.name || session.spotify?.name || 'Invité';
@@ -503,6 +544,7 @@ function connect(ws, session) {
           if (track[s]) continue;
           await resolve(track, s, spotifyAccount(room, session), appleRemote(room, session)).catch((e) => console.error('resolve', e.message));
         }
+        if (room.members.get(me.id) !== me) return;
         const item = p.add(track, me.name);
         if (!item) throw new Error('La file est pleine.');
         const missing = [...services].filter((s) => !track[s]).map((s) => (s === 'apple' ? 'Apple Music' : 'Spotify'));
@@ -519,9 +561,21 @@ function connect(ws, session) {
       case 'seek': changed = p.seek(msg.id, msg.ms); break;
       case 'leave':
         me.sockets.delete(ws);
-        dropMember(room, me);
+        dropMember(room, me, true);
         ws.close();
         return;
+      // Le créateur sort quelqu'un du jam ; le lien change pour qu'il ne revienne pas.
+      case 'kick': {
+        const target = room.members.get(msg.id);
+        if (me.id !== room.owner || !target || target === me) return;
+        rooms.delete(room.code);
+        room.oldCodes.add(room.code);
+        room.code = newCode();
+        rooms.set(room.code, room);
+        for (const other of target.sockets) { send(other, { type: 'kicked' }); other.close(); }
+        dropMember(room, target, true);
+        return;
+      }
     }
     if (changed) commit(room);
   }

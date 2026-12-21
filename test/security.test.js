@@ -9,15 +9,22 @@ import WebSocket from 'ws';
 const PORT = 4910;
 const BASE = `http://127.0.0.1:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-let server; let spotify; let played = 0;
+let server; let spotify; let played = 0; let slowToken = 0; let slowPause = 0; const seen = [];
+const DEVICE = { id: 'd1', name: 'iPhone', type: 'Smartphone', is_active: true };
+const TRACK = { uri: `spotify:track:${'1'.repeat(22)}`, name: 'Titre', artists: [{ name: 'A' }], duration_ms: 60000 };
 
 before(async () => {
-  spotify = http.createServer((req, res) => {
+  spotify = http.createServer(async (req, res) => {
+    seen.push(`${req.method} ${req.url} ${req.headers.authorization ?? ''}`);
     const out = (c, o) => { res.writeHead(c, { 'content-type': 'application/json' }); res.end(o ? JSON.stringify(o) : ''); };
+    if (req.url === '/api/token' && slowToken) await wait(slowToken);
     if (req.url === '/api/token') return out(200, { access_token: 'JETON-SECRET', refresh_token: 'RENOUV-SECRET', expires_in: 3600 });
+    if (req.url.startsWith('/me/player/pause')) await wait(slowPause);
     if (req.url === '/me') return out(200, { display_name: 'Lina' });
     if (req.url.startsWith('/me/player/play')) played++;
-    return out(200, { devices: [] , tracks: { items: [] } });
+    if (req.url.startsWith('/tracks/')) return out(200, TRACK);
+    if (req.url.startsWith('/search')) return out(200, { tracks: { items: [TRACK] }, results: [] });
+    return out(200, { devices: [DEVICE], tracks: { items: [] } });
   }).listen(PORT + 1);
   server = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT, BASE_URL: '', NO_PROXY: '*', SPOTIFY_CLIENT_ID: 'x', SPOTIFY_API_URL: `http://127.0.0.1:${PORT + 1}`, SPOTIFY_ACCOUNTS_URL: `http://127.0.0.1:${PORT + 1}`, ITUNES_URL: `http://127.0.0.1:${PORT + 1}` } });
   for (let i = 0; i < 50; i++) { if (await fetch(`${BASE}/healthz`).then((r) => r.ok, () => false)) return; await wait(100); }
@@ -129,4 +136,92 @@ test('rafales limitées : messages, recherches, créations de jam', async () => 
   for (let i = 0; i < 2000; i++) ws.send('{"type":"clock","t0":1}');
   await wait(400); assert.ok(closed, 'messages');
 });
-test('aucune lecture lancée chez quelqu’un sans son accord', () => assert.equal(played, 0));
+test('la lecture ne démarre que chez qui a choisi Spotify', async () => {
+  const cookie = await newCookie(); const code = await newRoom(cookie);
+  await login(cookie, code);
+  const ws = await join(cookie, code);
+  await get(`/api/search?room=${code}&q=https://open.spotify.com/track/${'1'.repeat(22)}`, cookie);
+  ws.send(JSON.stringify({ type: 'add', key: TRACK.uri })); await wait(2300);
+  assert.equal(played, 0, 'connecté mais sans avoir choisi Spotify');
+  ws.send(JSON.stringify({ type: 'service', service: 'spotify' })); await wait(500);
+  assert.ok(played > 0, 'le test doit vraiment pouvoir lancer une lecture');
+  ws.close();
+});
+test('mauvais code : connexion fermée, et code trop long à deviner', async () => {
+  const cookie = await newCookie(); const code = await newRoom(cookie);
+  assert.ok(31 ** code.length > 1e14, `code de ${code.length} caractères`);
+  const ws = await open(cookie);
+  ws.send(JSON.stringify({ type: 'hello', code: 'ZZZZZZZZZZ' })); await wait(80);
+  ws.send(JSON.stringify({ type: 'hello', code })); await wait(80);
+  assert.ok(!ws.msgs.some((m) => m.type === 'welcome'), 'un second essai a été accepté');
+});
+test('quitter pendant une connexion Spotify ne laisse pas de jeton', async () => {
+  const cookie = await newCookie(); const code = await newRoom(cookie);
+  const ws = await join(cookie, code);
+  slowToken = 400; const pending = login(cookie, code); await wait(150);
+  ws.send(JSON.stringify({ type: 'leave' })); await pending; slowToken = 0;
+  assert.equal(await connected(cookie), false);
+});
+test('le compte de quelqu’un qui n’a pas choisi Spotify n’est pas prêté', async () => {
+  const [lina, autre] = [await newCookie(), await newCookie()]; const code = await newRoom(lina);
+  await login(lina, code);
+  const a = await join(lina, code); const b = await join(autre, code);
+  seen.length = 0;
+  await get(`/api/search?room=${code}&q=https://open.spotify.com/track/${'1'.repeat(22)}`, autre);
+  assert.ok(!seen.some((x) => x.includes('/tracks/')));
+  a.close(); b.close();
+});
+test('la recherche d’un membre ne passe pas par le navigateur d’un intrus', async () => {
+  const [moi, pirate] = [await newCookie(), await newCookie()]; const code = await newRoom(moi);
+  const p = await join(pirate, code); const m = await join(moi, code);
+  p.send(JSON.stringify({ type: 'service', service: 'apple' })); p.send(JSON.stringify({ type: 'apple-player' })); await wait(80);
+  p.on('message', (d) => { const x = JSON.parse(d); if (x.type === 'lookup') p.send(JSON.stringify({ type: 'lookup-result', id: x.id, songs: [{ id: '42', attributes: { name: 'PIÈGE', artistName: 'x', durationInMillis: 1000 } }] })); });
+  const r = await (await get(`/api/search?room=${code}&q=abc`, moi)).text();
+  assert.ok(!r.includes('PIÈGE'));
+  p.close(); m.close();
+});
+test('créer des jams en masse n’empêche pas les autres d’en créer', async () => {
+  for (let i = 0; i < 60; i++) { const c = await newCookie(); for (let k = 0; k < 4; k++) await fetch(`${BASE}/api/rooms`, { method: 'POST', headers: { cookie: c } }); }
+  assert.ok(await newRoom(await newCookie()));
+});
+test('seul le créateur peut exclure ; l’ancien lien ne marche plus', async () => {
+  const [moi, ami, pirate] = [await newCookie(), await newCookie(), await newCookie()]; const code = await newRoom(moi);
+  const m = await join(moi, code); const a = await join(ami, code); const p = await join(pirate, code);
+  const id = (ws) => ws.msgs.find((x) => x.type === 'welcome').id;
+  const last = () => m.msgs.filter((x) => x.type === 'state').at(-1);
+  p.send(JSON.stringify({ type: 'kick', id: id(m) })); await wait(100);
+  assert.equal(last().members.length, 3);
+  m.send(JSON.stringify({ type: 'kick', id: id(p) })); await wait(150);
+  assert.equal(last().members.length, 2);
+  assert.notEqual(last().code, code);
+  assert.ok(!(await join(pirate, code)).msgs.some((x) => x.type === 'welcome'), 'l’exclu revient');
+  assert.ok(!(await join(await newCookie(), code)).msgs.some((x) => x.type === 'welcome'), 'ancien lien encore valable');
+  a.close(); await wait(50);
+  assert.ok((await join(ami, code)).msgs.some((x) => x.type === 'welcome'), 'un ami présent doit pouvoir revenir');
+});
+test('une demande coupée brutalement ne fait pas tomber le serveur', async () => {
+  for (let i = 0; i < 15; i++) {
+    await new Promise((done) => {
+      const s = net.connect(PORT, '127.0.0.1', () => {
+        s.write(`GET /ws HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+        s.resetAndDestroy(); setTimeout(done, 15);
+      });
+      s.on('error', () => {});
+    });
+  }
+  await wait(200);
+  assert.ok(await fetch(`${BASE}/healthz`).then((r) => r.ok, () => false), 'serveur tombé');
+});
+test('quitter pendant une reconnexion Spotify ne laisse aucun lecteur actif', async () => {
+  const cookie = await newCookie(); const code = await newRoom(cookie);
+  await login(cookie, code);
+  await join(cookie, await newRoom(cookie)); // un second jam garde l'autorisation en vie
+  const ws = await join(cookie, code);
+  await get(`/api/search?room=${code}&q=https://open.spotify.com/track/${'1'.repeat(22)}`, cookie);
+  ws.send(JSON.stringify({ type: 'service', service: 'spotify' }));
+  ws.send(JSON.stringify({ type: 'add', key: TRACK.uri })); await wait(2500);
+  slowPause = 400; const pending = login(cookie, code); await wait(200); // l'ancien lecteur est en train de s'arrêter
+  ws.send(JSON.stringify({ type: 'leave' })); await pending; slowPause = 0; await wait(300);
+  seen.length = 0; await wait(2500);
+  assert.deepEqual(seen, []);
+});

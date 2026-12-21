@@ -60,7 +60,7 @@ Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouver
 ## Sécurité
 
 - L'app ne voit aucun mot de passe. L'autorisation Spotify, limitée à la lecture, reste en mémoire et est effacée quand on clique **Quitter**, à la sortie du jam ou au redémarrage du serveur. Pour la retirer côté Spotify : [spotify.com/account/apps](https://www.spotify.com/account/apps).
-- Toute personne qui a le lien du jam peut y entrer et changer la musique : ne le publie pas.
+- Toute personne qui a le lien du jam peut y entrer et changer la musique : ne le publie pas. En cas d'intrus, le créateur clique **Exclure** : le lien change et l'ancien ne marche plus.
 - Active la double authentification sur GitHub et Render : qui contrôle ces comptes contrôle l'app.
 - `node --test test/security.test.js` rejoue les attaques contre un serveur local.
 

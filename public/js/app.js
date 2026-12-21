@@ -73,7 +73,10 @@ function connect() {
 function onMessage(m) {
   if (!code) return; // on a déjà quitté le jam
   if (m.type === 'clock') return onClock(m);
-  if (m.type === 'state') { state = m; render(); apple?.setTarget(m.target); return; }
+  if (m.type === 'state') {
+    if (m.code !== code) { code = m.code; history.replaceState(null, '', `/j/${code}`); }
+    state = m; render(); apple?.setTarget(m.target); return;
+  }
   if (m.type === 'welcome') return onWelcome(m);
   if (m.type === 'error') return toast(m.message);
   if (m.type === 'added') {
@@ -90,11 +93,11 @@ function onMessage(m) {
     stopApple();
     return toast('Apple Music joue maintenant depuis un autre onglet.');
   }
-  if (m.type === 'gone') {
+  if (m.type === 'gone' || m.type === 'kicked') {
     left = true;
     ws.close();
     stopApple();
-    goHome('Ce jam n’existe plus. Crées-en un nouveau.');
+    goHome(m.type === 'gone' ? 'Ce jam n’existe pas ou plus. Demande un nouveau lien.' : 'Le créateur du jam t’en a retiré.');
   }
 }
 
@@ -259,11 +262,15 @@ function renderLanes() {
     let l = lanes.get(m.id);
     if (!l) {
       const name = el('b'); const text = el('em'); const fill = el('i'); const rail = el('div', { className: 'rail' }, fill);
-      l = { row: el('div', { className: 'lane' }, name, text, rail), name, text, fill, rail };
+      const kick = el('button', { className: 'kick', textContent: 'Exclure', onclick: () => {
+        if (confirm(`Exclure ${name.textContent} ? Le lien d’invitation changera.`)) send({ type: 'kick', id: m.id });
+      } });
+      l = { row: el('div', { className: 'lane' }, name, text, kick, rail), kick, name, text, fill, rail };
       lanes.set(m.id, l);
       $('lanes').append(l.row);
     }
     l.name.replaceChildren(m.id === myId ? `${m.name} (toi)` : m.name, el('span', { textContent: m.service ? `  ${SERVICE_NAMES[m.service]}` : '' }));
+    l.kick.hidden = state.owner !== myId || m.id === myId;
     l.text.textContent = !m.service ? 'choisit son service' : m.status === 'ok' ? signed(m.driftMs) : SHORT[m.status] ?? 'problème';
     l.text.className = m.service && !['ok', 'idle', 'paused', 'starting'].includes(m.status) ? 'warn' : '';
     l.rail.className = `rail ${m.status === 'ok' ? 'ok' : ''}`;
@@ -294,7 +301,7 @@ let queueKey = '';
 function render() {
   const { target, queue, members } = state;
   const t = target.track;
-  $('room-code').textContent = code;
+  $('room-code').textContent = `${code.slice(0, 5)}-${code.slice(5)}`;
   $('track-title').textContent = t?.title ?? 'Rien pour l’instant';
   $('track-artist').textContent = t?.artist ?? 'Cherche un titre pour lancer le jam.';
   $('art').hidden = !t?.artwork;
@@ -421,7 +428,7 @@ $('home-form').onsubmit = async (e) => {
 $('join').onclick = () => {
   if (!$('home-form').reportValidity()) return;
   const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (c.length !== 6) return toast('Le code fait 6 caractères.');
+  if (c.length !== 10) return toast('Le code fait 10 caractères.');
   enter(c);
 };
 
@@ -429,7 +436,7 @@ async function start() {
   await loadConfig();
   if (config.flash?.error) toast(config.flash.error);
   $('name').value = store.get('jam-name') ?? '';
-  const invited = /^\/j\/([A-Za-z0-9]{6})$/.exec(location.pathname)?.[1]?.toUpperCase();
+  const invited = /^\/j\/([A-Za-z0-9-]+)$/.exec(location.pathname)?.[1]?.replace(/-/g, '').toUpperCase();
   if (invited && store.get('jam-name')) return enter(invited);
   if (invited) {
     code = invited;
