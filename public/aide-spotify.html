@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#E3ECF8">
+<title>Activer Spotify pour le jam</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="home guide">
+  <h1>Activer Spotify</h1>
+  <p class="lede">Cinq minutes, une seule fois. Il faut un compte Spotify Premium. C’est gratuit.</p>
+  <ol class="card">
+    <li>
+      <p>Ouvre l’espace développeur de Spotify et connecte-toi avec ton compte habituel.</p>
+      <a class="button" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Ouvrir Spotify Developer</a>
+    </li>
+    <li><p>Clique <b>Create app</b>. Écris <b>Jam</b> comme nom et comme description.</p></li>
+    <li>
+      <p>Dans <b>Redirect URIs</b>, colle cette adresse, puis clique <b>Add</b> :</p>
+      <code id="uri"></code>
+      <button id="copy-uri">Copier l’adresse</button>
+    </li>
+    <li><p>Coche <b>Web API</b>, accepte les conditions et clique <b>Save</b>.</p></li>
+    <li><p>Dans <b>User Management</b>, ajoute chaque ami qui écoute sur Spotify, avec l’e-mail de son compte. Ajoute-toi aussi.</p></li>
+    <li><p>Copie le <b>Client ID</b> et envoie-le à l’ami qui t’a donné ce lien. Garde le « Client Secret » pour toi : il ne sert pas.</p></li>
+  </ol>
+</main>
+<div id="toast" class="toast" role="status" hidden></div>
+<script type="module" src="/js/aide.js"></script>
+</body>
+</html>

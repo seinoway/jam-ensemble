@@ -26,7 +26,7 @@ before(async () => {
     if (req.url.startsWith('/search')) return out(200, { tracks: { items: [TRACK] }, results: [] });
     return out(200, { devices: [DEVICE], tracks: { items: [] } });
   }).listen(PORT + 1);
-  server = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT, BASE_URL: '', NO_PROXY: '*', SPOTIFY_CLIENT_ID: 'x', SPOTIFY_API_URL: `http://127.0.0.1:${PORT + 1}`, SPOTIFY_ACCOUNTS_URL: `http://127.0.0.1:${PORT + 1}`, ITUNES_URL: `http://127.0.0.1:${PORT + 1}` } });
+  server = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT, BASE_URL: '', NO_PROXY: '*', SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef', SPOTIFY_API_URL: `http://127.0.0.1:${PORT + 1}`, SPOTIFY_ACCOUNTS_URL: `http://127.0.0.1:${PORT + 1}`, ITUNES_URL: `http://127.0.0.1:${PORT + 1}` } });
   for (let i = 0; i < 50; i++) { if (await fetch(`${BASE}/healthz`).then((r) => r.ok, () => false)) return; await wait(100); }
 });
 after(() => { server.kill(); spotify.close(); });
@@ -224,4 +224,9 @@ test('quitter pendant une reconnexion Spotify ne laisse aucun lecteur actif', as
   ws.send(JSON.stringify({ type: 'leave' })); await pending; slowPause = 0; await wait(300);
   seen.length = 0; await wait(2500);
   assert.deepEqual(seen, []);
+});
+test('l’extension téléchargée ne marche que pour ce site', async () => {
+  const zip = Buffer.from(await (await get('/extension-jam.zip')).arrayBuffer()).toString('latin1');
+  assert.match(zip, /"matches": \[\s*"http:\/\/127\.0\.0\.1\/\*"\s*\]/);
+  for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js']) assert.ok(zip.includes(`extension-jam/${f}`));
 });

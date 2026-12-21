@@ -3,22 +3,17 @@ import { appleCommand } from './apple-command.js';
 const APPLE = 'https://music.apple.com/';
 const COMMANDS = new Set(['open', 'prepare', 'start', 'pause', 'seek', 'read', 'catalog']);
 
+// Seuls les sites écrits dans le manifeste peuvent piloter la musique.
+const siteOf = (url) => { const u = new URL(url); return `${u.protocol}//${u.hostname}`; };
+const ALLOWED = new Set(chrome.runtime.getManifest().content_scripts[0].matches.map((m) => siteOf(m.replace(/\*$/, ''))));
+
 async function appleTab() {
   const tabs = await chrome.tabs.query({ url: `${APPLE}*` });
   return tabs.find((t) => t.audible) ?? tabs[0] ?? null;
 }
 
-// Un seul site peut piloter la musique : celui où tu as cliqué sur l'icône.
-chrome.action.onClicked.addListener(async (tab) => {
-  let origin;
-  try { origin = new URL(tab.url).origin; } catch { return; }
-  await chrome.storage.local.set({ origin });
-  await chrome.action.setBadgeText({ tabId: tab.id, text: 'OK' });
-});
-
 async function run({ cmd, args }, sender) {
-  const { origin } = await chrome.storage.local.get('origin');
-  if (!origin || sender.origin !== origin) return { error: 'not-approved' };
+  if (!sender.origin || !ALLOWED.has(siteOf(sender.origin))) return { error: 'not-approved' };
   if (!COMMANDS.has(cmd)) return { error: 'error', message: 'Commande inconnue' };
   const tab = await appleTab();
   if (cmd === 'open') {

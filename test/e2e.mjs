@@ -80,7 +80,7 @@ const appleSite = https.createServer({ key: readFileSync(join(tmp, 'k')), cert: 
   </script>`);
 }).listen(4803);
 
-const server = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, stdio: 'inherit', env: { ...process.env, PORT: '4800', BASE_URL: '', SPOTIFY_CLIENT_ID: 'test', SPOTIFY_API_URL: 'http://127.0.0.1:4801', SPOTIFY_ACCOUNTS_URL: 'http://127.0.0.1:4801', ITUNES_URL: 'http://127.0.0.1:4802', NO_PROXY: '*' } });
+const server = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, stdio: 'inherit', env: { ...process.env, PORT: '4800', BASE_URL: '', SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef', SPOTIFY_API_URL: 'http://127.0.0.1:4801', SPOTIFY_ACCOUNTS_URL: 'http://127.0.0.1:4801', ITUNES_URL: 'http://127.0.0.1:4802', NO_PROXY: '*' } });
 const ext = new URL('../extension', import.meta.url).pathname;
 let geo; let browser;
 try {
@@ -98,27 +98,22 @@ try {
   await page.goto('http://localhost:4800/');
   assert.ok(page.url().startsWith('http://127.0.0.1'), 'localhost redirigé');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/accueil.png`, scale: 'css' });
-  await page.fill('#name', 'Geo'); await page.click('#create');
+  await page.fill('#name', 'Geo'); await page.click('#home-apple');
   const code = await until('code', async () => (await page.textContent('#room-code')) || null);
-  await page.click('#use-apple');
-  await page.waitForSelector('#me:not([hidden])');
-  // Sans accord explicite, l'extension refuse tout ; puis on simule le clic sur l'icône.
-  const refused = await page.evaluate(() => new Promise((done) => {
-    addEventListener('message', (e) => e.data?.jam === 'reply' && e.data.id === 9999 && done(e.data.result.error));
-    postMessage({ jam: 'command', id: 9999, cmd: 'pause' }, location.origin);
-  }));
-  assert.equal(refused, 'not-approved');
-  await geo.serviceWorkers()[0].evaluate(() => chrome.storage.local.set({ origin: 'http://127.0.0.1:4800' }));
+  await page.waitForSelector('#people li:has-text("prêt")');
+  // L'extension ignore tout autre site, même avec la même page.
+  const other = await geo.newPage(); await other.goto('http://127.0.0.2:4800/'); await wait(300);
+  assert.equal(await other.evaluate(() => document.documentElement.dataset.jamExtension), undefined);
+  await other.close(); await page.bringToFront();
 
   const friends = [];
   for (const name of ['Lina', 'Sam']) {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
     const p = watch(await ctx.newPage());
     await p.goto(`http://127.0.0.1:4800/j/${code}`);
-    await p.fill('#name', name); await p.click('#create');
-    if (SHOTS && name === 'Lina') { await wait(300); await p.screenshot({ path: `${SHOTS}/choix.png`, fullPage: true }); }
-    await p.click('#use-spotify');
-    await p.waitForSelector('#me:not([hidden])');
+    if (SHOTS && name === 'Lina') await p.screenshot({ path: `${SHOTS}/invitation.png` });
+    await p.click('#home-spotify'); // le nom vient de Spotify
+    await p.waitForSelector(`#people li:has-text("${name} (toi)")`);
     friends.push(p);
   }
 
@@ -139,6 +134,16 @@ try {
   if (SHOTS) { await page.screenshot({ path: `${SHOTS}/jam-bureau.png`, fullPage: true }); await friends[0].screenshot({ path: `${SHOTS}/jam-mobile.png`, fullPage: true }); }
   assert.equal(await friends[0].evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'pas de débordement');
 
+  // Recharger la page ramène tout seul dans le jam, musique comprise.
+  await page.reload(); await page.waitForSelector('#people li.on:has-text("Geo (toi)")', { timeout: 15000 });
+
+  // Sans extension : installation guidée ; sur téléphone : renvoi vers l'ordinateur.
+  const bare = await browser.newContext(); const q = watch(await bare.newPage());
+  await q.goto('http://127.0.0.1:4800/'); await q.click('#home-apple');
+  await q.waitForSelector('#setup-help:has-text("Il manque une petite extension")');
+  if (SHOTS) await q.screenshot({ path: `${SHOTS}/extension.png` });
+  await bare.close();
+
   // Téléphone verrouillé : la page de Sam est fermée, la suite marche quand même.
   await friends[1].close();
   await page.click('#skip'); await wait(8000);
@@ -156,7 +161,7 @@ try {
 
   // Lina met pause sur son téléphone : elle seule s'arrête.
   users.Lina.s = { ...users.Lina.s, pos: posOf(users.Lina), playing: false };
-  await friends[0].waitForSelector('text=Rejoindre le groupe', { timeout: 15000 });
+  await friends[0].waitForSelector('#fix:has-text("Rejoindre le groupe")', { timeout: 15000 });
   assert.ok((await apple()).playing && users.Sam.s.playing);
   await friends[0].click('#fix'); await until('retour de Lina', () => users.Lina.s.playing);
 
@@ -164,7 +169,7 @@ try {
   assert.match(await page.textContent('#queue'), /Introuvable sur Apple Music/);
   await page.click('#skip'); await wait(4000);
   assert.ok(!(await apple()).playing && users.Sam.s.uri === uri(3));
-  assert.match(await page.textContent('#me-status'), /n’existe pas/);
+  assert.match(await page.textContent('#alert-text'), /n’existe pas/);
 
   // Titre absent d'iTunes mais trouvé par la session Apple Music, dans les deux sens.
   await add(friends[0], 'Bande'); await wait(300);

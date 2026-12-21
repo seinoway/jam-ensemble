@@ -13,89 +13,97 @@
 <body>
 <main id="home" class="home" hidden>
   <h1>Le même son,<br>au même moment.</h1>
-  <p class="lede">Un jam entre Spotify et Apple Music. Chacun écoute avec son propre abonnement.</p>
-  <form id="home-form" class="card stack">
-    <label>Ton prénom
-      <input id="name" maxlength="24" autocomplete="given-name" required>
+  <p class="lede" id="home-lede">Un jam entre Spotify et Apple Music.</p>
+  <div class="card stack">
+    <h2 id="home-title">Crée un jam. Tu écoutes sur :</h2>
+    <div class="services">
+      <button class="primary" id="home-apple">Apple Music</button>
+      <button class="primary" id="home-spotify">Spotify</button>
+    </div>
+    <label><span>Ton prénom <small>(facultatif)</small></span>
+      <input id="name" maxlength="24" autocomplete="given-name">
     </label>
-    <button class="primary" id="create" type="submit">Créer un jam</button>
-    <div class="join" id="join-row">
-      <label>Code reçu d’un ami
+    <div id="home-help" class="help" hidden></div>
+  </div>
+  <details id="join-row">
+    <summary>J’ai reçu un code</summary>
+    <div class="join">
+      <label>Code du jam
         <input id="code" maxlength="11" autocapitalize="characters" autocomplete="off" spellcheck="false">
       </label>
-      <button id="join" type="button">Rejoindre</button>
+      <button id="join">Continuer</button>
     </div>
-  </form>
+  </details>
 </main>
 
 <div id="room" class="room" hidden>
   <header class="bar">
-    <div class="code"><span>Jam</span> <strong id="room-code"></strong></div>
-    <button id="invite">Inviter</button>
+    <strong class="brand">Jam</strong>
+    <button id="invite" class="primary">Inviter</button>
     <button id="leave" class="quiet">Quitter</button>
   </header>
 
-  <section class="card setup" id="setup" aria-labelledby="setup-title">
-    <h2 id="setup-title">Où écoutes-tu ?</h2>
-    <div class="services">
+  <section class="card setup" id="setup" aria-labelledby="setup-title" hidden>
+    <h2 id="setup-title">Tu écoutes sur :</h2>
+    <div class="services" id="setup-services">
       <button id="use-apple">Apple Music</button>
       <button id="use-spotify">Spotify</button>
     </div>
     <div id="setup-help" class="help" hidden></div>
   </section>
 
-  <div class="col">
+  <section class="card setup alert" id="alert" hidden>
+    <p id="alert-text" role="status"></p>
+    <button id="fix" class="primary" hidden></button>
+  </section>
+
   <section class="card now" aria-labelledby="track-title">
     <div class="now-head">
       <img id="art" class="art" alt="" hidden>
       <div class="now-text">
         <h2 id="track-title">Rien pour l’instant</h2>
-        <p id="track-artist">Cherche un titre pour lancer le jam.</p>
+        <p id="track-artist"></p>
       </div>
     </div>
-    <div id="lanes" class="lanes"></div>
-    <div class="times"><span id="elapsed">0:00</span><span id="total">0:00</span></div>
-    <input id="seek" class="seek" type="range" min="0" max="1000" value="0" aria-label="Position dans le titre" disabled>
-    <div class="controls">
+    <div id="progress" hidden>
+      <input id="seek" class="seek" type="range" min="0" max="1000" value="0" aria-label="Position dans le titre" disabled>
+      <div class="times"><span id="elapsed">0:00</span><span id="total">0:00</span></div>
+    </div>
+    <div class="controls" id="controls" hidden>
       <button id="toggle" class="primary" disabled>Lecture</button>
       <button id="skip" disabled>Suivant</button>
     </div>
+    <ul id="people" class="people" aria-label="Qui écoute"></ul>
   </section>
-
-  <section class="card me" id="me" hidden aria-labelledby="me-title">
-    <h2 id="me-title">Ton lecteur</h2>
-    <p id="me-status" role="status"></p>
-    <div class="row">
-      <button id="fix" class="primary" hidden></button>
-      <button id="change-service" class="quiet">Changer de service</button>
-    </div>
-    <label id="device-row" hidden>Appareil Spotify
-      <select id="device"></select>
-    </label>
-    <details>
-      <summary>Régler le décalage</summary>
-      <label><span>Avance : <output id="offset-out">0 ms</output></span>
-        <input id="offset" type="range" min="-2000" max="2000" step="50" value="0">
-        <small>En retard sur tes amis (enceinte Bluetooth…) ? Pousse vers la droite.</small>
-      </label>
-    </details>
-  </section>
-
-  </div>
 
   <div class="col">
-  <section class="card find" aria-labelledby="find-title">
-    <h2 id="find-title">Ajouter un titre</h2>
-    <input id="q" type="search" placeholder="Titre, artiste ou lien collé" aria-label="Titre, artiste ou lien collé" autocomplete="off" enterkeyhint="search">
-    <ul id="results" class="tracks"></ul>
-    <p id="search-note" class="note" hidden></p>
-  </section>
+    <section class="card find" aria-labelledby="find-title">
+      <h2 id="find-title">Ajouter un titre</h2>
+      <input id="q" type="search" placeholder="Titre, artiste ou lien" aria-label="Titre, artiste ou lien" autocomplete="off" enterkeyhint="search">
+      <ul id="results" class="tracks"></ul>
+      <p id="search-note" class="note" hidden></p>
+    </section>
 
-  <section class="card queue" aria-labelledby="queue-title">
-    <h2 id="queue-title">À suivre</h2>
-    <ul id="queue" class="tracks"></ul>
-    <p id="queue-empty" class="note">La file est vide.</p>
-  </section>
+    <section class="card queue" id="queue-card" aria-labelledby="queue-title" hidden>
+      <h2 id="queue-title">À suivre</h2>
+      <ul id="queue" class="tracks"></ul>
+    </section>
+
+    <details class="card options">
+      <summary>Options</summary>
+      <div class="stack">
+        <p class="note">Code du jam : <strong id="room-code"></strong></p>
+        <label id="device-row" hidden>Appareil Spotify
+          <select id="device"></select>
+        </label>
+        <label><span>Décalage du son : <output id="offset-out">0 ms</output></span>
+          <input id="offset" type="range" min="-2000" max="2000" step="50" value="0">
+          <small>Tu es en retard sur tes amis ? Pousse vers la droite.</small>
+        </label>
+        <button id="change-service">Changer de service</button>
+        <div id="kicks" class="stack"></div>
+      </div>
+    </details>
   </div>
 </div>
 

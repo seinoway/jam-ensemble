@@ -16,32 +16,21 @@
 1. Sur [render.com](https://render.com), crée un compte gratuit, puis **New > Blueprint** et choisis ce dépôt.
 2. Laisse `SPOTIFY_CLIENT_ID` vide pour l'instant, ou mets `a-remplir`. Note l'adresse obtenue, du type `https://jam-ensemble.onrender.com`.
 
-### 2. Créer l'app Spotify (par un ami qui a Premium)
+### 2. Activer Spotify (par un ami qui a Premium)
 
-Spotify exige que le propriétaire de l'app soit Premium : c'est donc à un de tes amis de le faire.
+Spotify exige que le propriétaire de l'accès soit Premium. Envoie à ton ami le guide illustré du site : `https://jam-ensemble.onrender.com/aide-spotify`. Il te renvoie un **Client ID**.
 
-1. Sur [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), **Create app**.
-2. **Redirect URI** : `https://jam-ensemble.onrender.com/auth/spotify/callback` (exactement, sans `/` à la fin).
-3. Coche **Web API** et enregistre.
-4. Dans **User Management**, ajoute le nom et l'e-mail Spotify de l'autre ami (5 personnes maximum).
-5. Copie le **Client ID** et colle-le dans Render : **Environment > SPOTIFY_CLIENT_ID**. Le Client Secret ne sert pas : ne le partage pas.
+Colle-le dans Render : **Environment > SPOTIFY_CLIENT_ID**, puis enregistre.
 
 ### 3. Installer l'extension Apple Music (toi)
 
-1. Télécharge ce dépôt (**Code > Download ZIP**) et décompresse-le.
-2. Ouvre `chrome://extensions` et active le **Mode développeur**.
-3. **Charger l'extension non empaquetée**, puis choisis le dossier `extension`.
-4. Une fois ton jam ouvert, clique sur l'icône de l'extension Jam (menu puzzle en haut à droite) pour autoriser ton site. Elle refuse tous les autres.
-5. Connecte-toi sur [music.apple.com](https://music.apple.com) et laisse l'onglet ouvert.
-
-L'extension marche seulement sur `jam-ensemble.onrender.com` et `127.0.0.1`. Pour une autre adresse, remplace-la dans `matches` de `extension/manifest.json`.
+Sur ton ordinateur, ouvre le site et clique **Apple Music** : l'installation est guidée à l'écran. L'extension téléchargée ne marche que pour ton site.
 
 ## Utilisation
 
-1. Ouvre l'adresse, crée un jam et choisis **Apple Music**.
-2. Clique **Inviter** et envoie le lien à tes amis. Ils choisissent **Spotify** et se connectent.
-3. Chacun ouvre son app Spotify et lance un titre une seconde, pour qu'elle soit visible.
-4. Cherchez un titre, ou collez un lien Spotify ou Apple Music. Tout le monde peut ajouter, passer, mettre en pause.
+1. Ouvre le site, clique **Apple Music** : ton jam est créé.
+2. Clique **Inviter** et envoie le lien. Tes amis touchent **Spotify** et acceptent.
+3. Ajoutez des titres. Si Spotify n'est pas détecté, il suffit de l'ouvrir et d'y lancer un titre.
 
 Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouverts (le jam et Apple Music).
 
@@ -50,17 +39,16 @@ Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouver
 | Message | Solution |
 |---|---|
 | Son bloqué | Appuie une fois sur lecture dans l'onglet Apple Music, puis « Activer le son » |
-| À autoriser | Cliquer sur l'icône de l'extension Jam pendant que la page du jam est affichée |
-| Spotify fermé | Ouvrir l'app Spotify et lancer un titre une seconde ; l'app réessaie seule |
-| Non autorisé | Ajouter le compte dans **User Management** (étape 2.4) |
+| Doit ouvrir Spotify | Ouvrir l'app Spotify et lancer un titre une seconde ; l'app réessaie seule |
+| Non autorisé | Ajouter le compte dans **User Management** (voir le guide `/aide-spotify`) |
 | `INVALID_CLIENT: Invalid redirect URI` | L'adresse de retour ne correspond pas exactement |
 | Introuvable sur… | Le titre n'existe pas sur ce service : il est muet pour les personnes concernées |
-| Léger décalage | « Régler le décalage », utile avec une enceinte Bluetooth |
+| Léger décalage | **Options > Décalage du son**, utile avec une enceinte Bluetooth |
 
 ## Sécurité
 
 - L'app ne voit aucun mot de passe. L'autorisation Spotify, limitée à la lecture, reste en mémoire et est effacée quand on clique **Quitter**, à la sortie du jam ou au redémarrage du serveur. Pour la retirer côté Spotify : [spotify.com/account/apps](https://www.spotify.com/account/apps).
-- Toute personne qui a le lien du jam peut y entrer et changer la musique : ne le publie pas. En cas d'intrus, le créateur clique **Exclure** : le lien change et l'ancien ne marche plus.
+- Toute personne qui a le lien du jam peut y entrer et changer la musique : ne le publie pas. En cas d'intrus, le créateur l'exclut dans **Options** : le lien change et l'ancien ne marche plus.
 - Active la double authentification sur GitHub et Render : qui contrôle ces comptes contrôle l'app.
 - `node --test test/security.test.js` rejoue les attaques contre un serveur local.
 

@@ -11,6 +11,11 @@ const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* navigation privée */ } },
 };
+// Jam en cours dans cet onglet, pour y revenir tout seul après un rechargement.
+const tab = {
+  get: () => { try { return JSON.parse(sessionStorage.getItem('jam')) ?? {}; } catch { return {}; } },
+  set: (v) => { try { v ? sessionStorage.setItem('jam', JSON.stringify(v)) : sessionStorage.removeItem('jam'); } catch { /* navigation privée */ } },
+};
 const time = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -28,6 +33,7 @@ let apple = null; // moteur de lecture Apple Music, s'il tourne dans cet onglet
 let viaExtension = false;
 let choosing = false; // l'utilisateur a demandé à changer de service
 let dragging = false;
+let pending = null; // service choisi à l'accueil, à lancer dès l'entrée dans le jam
 
 // ---------- Horloge commune ----------
 
@@ -74,7 +80,7 @@ function onMessage(m) {
   if (!code) return; // on a déjà quitté le jam
   if (m.type === 'clock') return onClock(m);
   if (m.type === 'state') {
-    if (m.code !== code) { code = m.code; history.replaceState(null, '', `/j/${code}`); }
+    if (m.code !== code) { code = m.code; tab.set({ ...tab.get(), code }); history.replaceState(null, '', `/j/${code}`); }
     state = m; render(); apple?.setTarget(m.target); return;
   }
   if (m.type === 'welcome') return onWelcome(m);
@@ -104,7 +110,11 @@ function onMessage(m) {
 function onWelcome(m) {
   myId = m.id;
   // Retour de la connexion Spotify, confirmé par le serveur (jamais par l'adresse).
-  if (config.flash?.spotify === code) { config.flash = null; send({ type: 'service', service: 'spotify' }); return; }
+  if (config.flash?.spotify === code) { config.flash = null; pending = null; send({ type: 'service', service: 'spotify' }); return; }
+  const wanted = pending;
+  pending = null;
+  if (wanted === 'spotify') return useSpotify();
+  if (wanted === 'apple' && !apple) return useApple();
   if (m.service === 'apple' && apple) {
     // Reconnexion : ce lecteur reprend la main.
     send({ type: 'service', service: 'apple' });
@@ -120,26 +130,37 @@ const me = () => state?.members.find((m) => m.id === myId);
 
 // ---------- Choix du service ----------
 
-function help(...nodes) {
-  $('setup-help').replaceChildren(...nodes);
-  $('setup-help').hidden = !nodes.length;
+function help(box, ...nodes) {
+  $(box).replaceChildren(...nodes);
+  $(box).hidden = !nodes.length;
+}
+async function copy(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done); } catch { prompt('Copie ce texte :', text); }
+}
+const copyButton = (label, text, done) => el('button', { textContent: label, onclick: () => copy(text, done) });
+
+function spotifyHelp(box) {
+  help(box,
+    el('p', { textContent: 'Spotify n’est pas encore activé sur ce site. C’est à faire une seule fois.' }),
+    el('ol', {},
+      el('li', { textContent: 'Envoie le guide à un ami qui a Spotify Premium. Il te renverra un « Client ID ».' }),
+      el('li', { textContent: 'Colle ce Client ID dans Render : jam-ensemble, Environment, SPOTIFY_CLIENT_ID.' })),
+    copyButton('Copier le lien du guide', `${location.origin}/aide-spotify`, 'Lien du guide copié.'));
 }
 
-$('use-spotify').onclick = () => {
-  if (!config.spotifyReady) {
-    return help(
-      el('p', { textContent: 'Spotify n’est pas encore configuré sur ce serveur. Le propriétaire doit créer une app Spotify (voir README.md) et y déclarer exactement cette adresse de retour :' }),
-      el('code', { textContent: config.redirectUri }),
-    );
-  }
+function useSpotify() {
+  if (!config.spotifyReady) return spotifyHelp('setup-help');
   stopApple();
   choosing = false;
+  help('setup-help');
+  tab.set({ code, service: 'spotify' });
   if (config.spotifyConnected) send({ type: 'service', service: 'spotify' });
   else location.href = `/auth/spotify/login?room=${code}`;
-};
+}
 
-$('use-apple').onclick = async () => {
+async function useApple() {
   try {
+    tab.set({ code, service: 'apple' });
     if (config.appleToken) {
       const mk = await loadMusicKit(config.appleToken);
       if (!mk.isAuthorized) await mk.authorize();
@@ -147,28 +168,48 @@ $('use-apple').onclick = async () => {
     }
     if (hasExtension()) {
       const r = await extensionCommand('read', { id: null });
-      if (['no-tab', 'signed-out', 'not-ready'].includes(r?.error)) await extensionCommand('open');
+      if (['no-tab', 'signed-out'].includes(r?.error)) await extensionCommand('open');
       return startApple(true);
     }
-    help(
-      el('p', { textContent: 'Sur ordinateur, avec Chrome, Edge ou Brave, installe l’extension fournie :' }),
-      el('ol', {},
-        el('li', {}, 'Ouvre ', el('code', { textContent: 'chrome://extensions' }), ' et active le « Mode développeur ».'),
-        el('li', {}, 'Clique « Charger l’extension non empaquetée » et choisis le dossier ', el('code', { textContent: 'extension' }), ' du projet.'),
-        el('li', { textContent: 'Connecte-toi sur music.apple.com, puis recharge cette page.' })),
-      el('p', { textContent: 'C’est gratuit. Sur iPhone, Apple exige un compte développeur payant : utilise plutôt un ordinateur.' }),
-    );
+    appleHelp();
   } catch (e) {
     toast(`Apple Music : ${e?.message || e?.description || 'connexion impossible'}`);
   }
-};
+}
+
+let waitingForExtension = false;
+function appleHelp() {
+  const link = `${location.origin}/j/${code}`;
+  if (matchMedia('(pointer: coarse) and (hover: none)').matches || !/Chrome\//.test(navigator.userAgent)) {
+    return help('setup-help',
+      el('p', { textContent: 'Apple Music marche seulement sur ordinateur, avec Chrome, Edge ou Brave. Ouvre ce jam là-bas :' }),
+      copyButton('Copier le lien', link, 'Lien copié.'));
+  }
+  waitingForExtension = true;
+  help('setup-help',
+    el('p', { textContent: 'Il manque une petite extension. À faire une seule fois :' }),
+    el('ol', {},
+      el('li', {}, el('a', { href: '/extension-jam.zip', download: 'extension-jam.zip', textContent: 'Télécharge l’extension' }), ', puis décompresse le fichier.'),
+      el('li', {}, 'Ouvre un nouvel onglet à l’adresse ', el('code', { textContent: 'chrome://extensions' }), ' et active « Mode développeur » en haut à droite.'),
+      el('li', { textContent: 'Clique « Charger l’extension non empaquetée » et choisis le dossier extension-jam.' }),
+      el('li', { textContent: 'Reviens ici : la suite se lance toute seule.' })),
+    copyButton('Copier chrome://extensions', 'chrome://extensions', 'Adresse copiée, colle-la dans un nouvel onglet.'));
+}
+// L'extension n'apparaît qu'après un rechargement : on le fait au retour sur la page.
+document.addEventListener('visibilitychange', () => {
+  if (waitingForExtension && !document.hidden) location.reload();
+});
+
+$('use-spotify').onclick = useSpotify;
+$('use-apple').onclick = useApple;
 
 let lastStatus = null;
 function startApple(ext) {
   stopApple();
   viaExtension = ext;
   choosing = false;
-  help();
+  waitingForExtension = false;
+  help('setup-help');
   send({ type: 'service', service: 'apple' });
   send({ type: 'apple-player' });
   apple = createAppleDriver({
@@ -189,29 +230,28 @@ $('change-service').onclick = () => { choosing = true; render(); };
 
 // ---------- Mon lecteur ----------
 
-const STATUS = {
-  idle: 'Prêt. En attente d’un titre.',
-  paused: 'En pause avec le groupe.',
-  starting: 'Lancement…',
+const ALERTS = {
   unavailable: 'Ce titre n’existe pas sur ton service. On te reprend au prochain.',
   detached: 'Tu as mis pause ou changé de titre de ton côté.',
+  'no-device': 'Ouvre Spotify et lance n’importe quel titre : le jam prend le relais.',
 };
-const SHORT = {
-  idle: 'prêt', paused: 'en pause', starting: 'se lance…', unavailable: 'titre absent', detached: 'à part',
-  'no-device': 'Spotify fermé', 'no-tab': 'Apple Music fermé', gesture: 'son bloqué', 'signed-out': 'déconnecté',
-  'not-approved': 'à autoriser', premium: 'sans Premium', auth: 'à reconnecter', 'not-allowed': 'non autorisé', busy: 'patiente…', 'not-ready': 'charge…',
+const CALM = ['ok', 'idle', 'paused', 'starting', 'busy', 'not-ready'];
+const PEOPLE = {
+  idle: 'prêt', paused: 'en pause', starting: 'arrive…', busy: 'arrive…', 'not-ready': 'arrive…', unavailable: 'titre absent', detached: 'en pause de son côté',
+  'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', premium: 'sans Premium',
 };
-const signed = (ms) => (Math.abs(ms) < 100 ? 'calé' : `${ms > 0 ? '+' : '−'}${(Math.abs(ms) / 1000).toLocaleString('fr', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} s`);
+const statusOf = (m) => (!m.service ? 'choisit son service'
+  : m.status === 'ok' ? (Math.abs(m.driftMs) < 1000 ? 'en rythme' : 'se recale…') : PEOPLE[m.status] ?? 'a un souci');
 
 function fixFor(m) {
   if (m.status === 'detached') return ['Rejoindre le groupe', rejoin];
   if (m.status === 'auth') return ['Reconnecter Spotify', () => { location.href = `/auth/spotify/login?room=${code}`; }];
-  if (m.status === 'no-device') return ['Ouvrir Spotify', () => window.open('https://open.spotify.com', '_blank', 'noopener')];
+  if (m.status === 'no-device') return ['Ouvrir Spotify', () => window.open(state.target.track?.spotify?.url ?? 'https://open.spotify.com', '_blank', 'noopener')];
   if (['no-tab', 'signed-out'].includes(m.status)) return ['Ouvrir Apple Music', () => extensionCommand('open')];
   if (m.status === 'gesture') return ['Activer le son', async () => { if (viaExtension) { await extensionCommand('open'); toast('Appuie une fois sur lecture dans l’onglet Apple Music.'); } rejoin(); }];
   if (m.status === 'error') return ['Réessayer', rejoin];
   // Page rechargée : le navigateur exige un clic pour relancer le son.
-  if (m.service === 'apple' && !apple) return ['Écouter ici', () => $('use-apple').click()];
+  if (m.service === 'apple' && !apple) return ['Écouter ici', useApple];
   return null;
 }
 function rejoin() { apple ? apple.rejoin() : send({ type: 'rejoin' }); }
@@ -219,13 +259,10 @@ function rejoin() { apple ? apple.rejoin() : send({ type: 'rejoin' }); }
 let devicesFor = null;
 function renderMe(m) {
   $('setup').hidden = Boolean(m?.service) && !choosing;
-  $('me').hidden = !m?.service;
+  const silent = m?.service === 'apple' && !apple;
+  $('alert').hidden = !m?.service || choosing || (CALM.includes(m.status) && !silent);
   if (!m?.service) { devicesFor = null; return; }
-  $('me-title').textContent = `Ton lecteur : ${SERVICE_NAMES[m.service]}`;
-  const idleApple = m.service === 'apple' && !apple;
-  $('me-status').textContent = idleApple ? 'Le son n’est pas lancé dans cet onglet.'
-    : m.status === 'ok' ? `Synchronisé (${signed(m.driftMs)})${m.device ? `, sur ${m.device}` : ''}.`
-      : m.message || STATUS[m.status] || '';
+  $('alert-text').textContent = silent ? 'Le son n’est pas lancé dans cet onglet.' : ALERTS[m.status] ?? m.message ?? '';
   const fix = fixFor(m);
   $('fix').hidden = !fix;
   if (fix) { $('fix').textContent = fix[0]; $('fix').onclick = fix[1]; }
@@ -255,27 +292,21 @@ $('offset').onchange = (e) => {
 
 // ---------- Affichage ----------
 
-const lanes = new Map();
-function renderLanes() {
-  for (const [id, l] of lanes) if (!state.members.some((m) => m.id === id)) { l.row.remove(); lanes.delete(id); }
-  for (const m of state.members) {
-    let l = lanes.get(m.id);
-    if (!l) {
-      const name = el('b'); const text = el('em'); const fill = el('i'); const rail = el('div', { className: 'rail' }, fill);
-      const kick = el('button', { className: 'kick', textContent: 'Exclure', onclick: () => {
-        if (confirm(`Exclure ${name.textContent} ? Le lien d’invitation changera.`)) send({ type: 'kick', id: m.id });
-      } });
-      l = { row: el('div', { className: 'lane' }, name, text, kick, rail), kick, name, text, fill, rail };
-      lanes.set(m.id, l);
-      $('lanes').append(l.row);
-    }
-    l.name.replaceChildren(m.id === myId ? `${m.name} (toi)` : m.name, el('span', { textContent: m.service ? `  ${SERVICE_NAMES[m.service]}` : '' }));
-    l.kick.hidden = state.owner !== myId || m.id === myId;
-    l.text.textContent = !m.service ? 'choisit son service' : m.status === 'ok' ? signed(m.driftMs) : SHORT[m.status] ?? 'problème';
-    l.text.className = m.service && !['ok', 'idle', 'paused', 'starting'].includes(m.status) ? 'warn' : '';
-    l.rail.className = `rail ${m.status === 'ok' ? 'ok' : ''}`;
-  }
+function renderPeople() {
+  $('people').replaceChildren(...state.members.map((m) => {
+    const good = m.service && CALM.includes(m.status);
+    return el('li', { className: m.status === 'ok' ? 'on' : good || !m.service ? '' : 'warn' },
+      el('b', { textContent: m.id === myId ? `${m.name} (toi)` : m.name }), el('span', { textContent: statusOf(m) }));
+  }));
+  const others = state.owner === myId ? state.members.filter((m) => m.id !== myId) : [];
+  const key = JSON.stringify(others.map((m) => [m.id, m.name]));
+  if (key === kicksKey) return;
+  kicksKey = key;
+  $('kicks').replaceChildren(...others.map((m) => el('button', { textContent: `Exclure ${m.name}`, onclick: () => {
+    if (confirm(`Exclure ${m.name} ? Le lien d’invitation changera.`)) send({ type: 'kick', id: m.id });
+  } })));
 }
+let kicksKey = '';
 
 function cover(t) {
   return t.artwork ? el('img', { src: t.artwork, alt: '', loading: 'lazy' }) : el('div', { className: 'blank' });
@@ -283,16 +314,14 @@ function cover(t) {
 
 function renderQueue() {
   const used = new Set(state.members.map((m) => m.service).filter(Boolean));
-  $('queue-empty').hidden = state.queue.length > 0;
-  $('queue').replaceChildren(...state.queue.map((t, i) => {
+  $('queue-card').hidden = !state.queue.length;
+  $('queue').replaceChildren(...state.queue.map((t) => {
     const missing = [...used].filter((s) => !t[s]).map((s) => SERVICE_NAMES[s]);
     return el('li', {}, cover(t),
-      el('div', {}, el('strong', { textContent: t.title }), el('span', { textContent: t.artist }),
-        el('span', { textContent: `Ajouté par ${t.addedBy}` }),
+      el('div', {}, el('strong', { textContent: t.title }), el('span', { textContent: `${t.artist}, ajouté par ${t.addedBy}` }),
         missing.length ? el('span', { className: 'missing', textContent: `Introuvable sur ${missing.join(' et ')}` }) : null),
       el('div', { className: 'acts' },
         el('button', { className: 'quiet', textContent: 'Lire', ariaLabel: `Lire ${t.title} maintenant`, onclick: () => send({ type: 'play-now', id: t.id }) }),
-        i > 0 ? el('button', { className: 'quiet', textContent: 'Monter', ariaLabel: `Monter ${t.title}`, onclick: () => send({ type: 'up', id: t.id }) }) : null,
         el('button', { className: 'quiet', textContent: 'Retirer', ariaLabel: `Retirer ${t.title}`, onclick: () => send({ type: 'remove', id: t.id }) })));
   }));
 }
@@ -303,13 +332,14 @@ function render() {
   const t = target.track;
   $('room-code').textContent = `${code.slice(0, 5)}-${code.slice(5)}`;
   $('track-title').textContent = t?.title ?? 'Rien pour l’instant';
-  $('track-artist').textContent = t?.artist ?? 'Cherche un titre pour lancer le jam.';
+  $('track-artist').textContent = t?.artist ?? (members.length > 1 ? 'Ajoute un titre pour lancer le jam.' : 'Invite tes amis, puis ajoute un titre.');
   $('art').hidden = !t?.artwork;
   if (t?.artwork && $('art').src !== t.artwork) $('art').src = t.artwork;
+  $('progress').hidden = $('controls').hidden = !t;
   $('toggle').disabled = $('skip').disabled = $('seek').disabled = !t;
   $('toggle').textContent = target.playing ? 'Pause' : 'Lecture';
   $('total').textContent = time(t?.durationMs ?? 0);
-  renderLanes();
+  renderPeople();
   renderMe(me());
   const key = JSON.stringify([queue, members.map((m) => m.service)]);
   if (key !== queueKey) { queueKey = key; renderQueue(); }
@@ -322,11 +352,6 @@ function frame() {
     const d = t.track?.durationMs ?? 0;
     const pos = d ? Math.min(d, Math.max(0, t.playing ? now() - t.startedAt : t.position)) : 0;
     if (!dragging) { $('seek').value = d ? (pos / d) * 1000 : 0; $('elapsed').textContent = time(pos); }
-    for (const m of state.members) {
-      const live = m.status === 'ok' || (m.status === 'paused' && d);
-      const p = live ? Math.max(0, pos + (m.status === 'ok' ? m.driftMs : 0)) : 0;
-      lanes.get(m.id)?.fill.style.setProperty('transform', `scaleX(${d ? Math.min(1, p / d) : 0})`);
-    }
   }
   requestAnimationFrame(frame);
 }
@@ -353,7 +378,7 @@ $('invite').onclick = async () => {
   const url = `${location.origin}/j/${code}`;
   try {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Rejoins mon jam', url });
-    else { await navigator.clipboard.writeText(url); toast('Lien copié, envoie-le à tes amis.'); }
+    else await copy(url, 'Lien copié, envoie-le à tes amis.');
   } catch (e) {
     if (e.name !== 'AbortError') toast(url);
   }
@@ -394,56 +419,69 @@ async function loadConfig() {
   config = await (await fetch('/api/config')).json();
 }
 
-function goHome(message) {
-  history.replaceState(null, '', '/');
-  code = null;
-  state = null;
+function showHome() {
+  $('home-title').textContent = code ? 'Rejoins le jam. Tu écoutes sur :' : 'Crée un jam. Tu écoutes sur :';
+  $('home-lede').textContent = code ? 'Tu es invité à écouter de la musique en direct avec tes amis.' : 'Un jam entre Spotify et Apple Music.';
+  $('join-row').hidden = Boolean(code);
   $('room').hidden = true;
   $('home').hidden = false;
-  $('join-row').hidden = false;
-  $('create').textContent = 'Créer un jam';
+}
+
+function goHome(message) {
+  history.replaceState(null, '', '/');
+  tab.set(null);
+  code = state = null;
+  waitingForExtension = false;
+  showHome();
   if (message) toast(message);
 }
 
-function enter(c) {
+function enter(c, service = null) {
   code = c;
   left = false;
-  store.set('jam-name', $('name').value.trim() || store.get('jam-name') || '');
-  if (!location.pathname.startsWith('/j/')) history.replaceState(null, '', `/j/${code}`);
+  pending = service;
+  tab.set({ code, service });
+  history.replaceState(null, '', `/j/${code}`);
   $('home').hidden = true;
   $('room').hidden = false;
   connect();
 }
 
-$('home-form').onsubmit = async (e) => {
-  e.preventDefault();
-  if (code) return enter(code); // arrivé par un lien d'invitation
+// Un seul geste : crée le jam (ou rejoint celui du lien) et lance le service choisi.
+// Toujours sur un clic : ouvrir un lien ne suffit jamais à lancer la musique.
+async function begin(service) {
+  if (service === 'spotify' && !config.spotifyReady) return spotifyHelp('home-help');
+  store.set('jam-name', $('name').value.trim());
   try {
-    const res = await fetch('/api/rooms', { method: 'POST' });
-    const body = await res.json();
-    if (!res.ok) throw new Error(body.error);
-    enter(body.code);
-  } catch (err) { toast(err.message); }
-};
+    let target = code;
+    if (!target) {
+      const res = await fetch('/api/rooms', { method: 'POST' });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      target = body.code;
+    }
+    if (service === 'spotify' && !config.spotifyConnected) { location.href = `/auth/spotify/login?room=${target}`; return; }
+    enter(target, service);
+  } catch (e) { toast(e.message); }
+}
+$('home-apple').onclick = () => begin('apple');
+$('home-spotify').onclick = () => begin('spotify');
 $('join').onclick = () => {
-  if (!$('home-form').reportValidity()) return;
   const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (c.length !== 10) return toast('Le code fait 10 caractères.');
-  enter(c);
+  code = c;
+  showHome();
 };
 
 async function start() {
   await loadConfig();
   if (config.flash?.error) toast(config.flash.error);
   $('name').value = store.get('jam-name') ?? '';
-  const invited = /^\/j\/([A-Za-z0-9-]+)$/.exec(location.pathname)?.[1]?.replace(/-/g, '').toUpperCase();
-  if (invited && store.get('jam-name')) return enter(invited);
-  if (invited) {
-    code = invited;
-    $('join-row').hidden = true;
-    $('create').textContent = `Rejoindre le jam ${invited}`;
-  }
-  $('home').hidden = false;
+  code = /^\/j\/([A-Za-z0-9-]+)$/.exec(location.pathname)?.[1]?.replace(/-/g, '').toUpperCase() ?? null;
+  const before = tab.get();
+  if (code && config.flash?.spotify === code) return enter(code);
+  if (code && before.code === code) return enter(code, before.service === 'apple' ? 'apple' : null);
+  showHome();
 }
 
 frame();
