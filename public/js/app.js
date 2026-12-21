@@ -189,9 +189,9 @@ function appleHelp() {
   help('setup-help',
     el('p', { textContent: 'Il manque une petite extension. À faire une seule fois :' }),
     el('ol', {},
-      el('li', {}, el('a', { href: '/extension-jam.zip', download: 'extension-jam.zip', textContent: 'Télécharge l’extension' }), ', puis décompresse le fichier.'),
+      el('li', {}, el('a', { href: '/jam-apple-music.zip', download: 'jam-apple-music.zip', textContent: 'Télécharge l’extension' }), ', puis décompresse-la : sur Windows, clic droit et « Extraire tout » ; sur Mac, double-clic.'),
       el('li', {}, 'Ouvre un nouvel onglet à l’adresse ', el('code', { textContent: 'chrome://extensions' }), ' et active « Mode développeur » en haut à droite.'),
-      el('li', { textContent: 'Clique « Charger l’extension non empaquetée » et choisis le dossier extension-jam.' }),
+      el('li', { textContent: 'Clique « Charger l’extension non empaquetée » et choisis le dossier jam-apple-music, celui où se trouve manifest.json.' }),
       el('li', { textContent: 'Reviens ici : la suite se lance toute seule.' })),
     copyButton('Copier chrome://extensions', 'chrome://extensions', 'Adresse copiée, colle-la dans un nouvel onglet.'));
 }

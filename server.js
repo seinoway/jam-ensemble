@@ -379,9 +379,9 @@ async function handle(req, res) {
 
   if (path === '/' || /^\/j\/[A-Za-z0-9-]{1,14}$/.test(path)) return file(res, join(ROOT, 'public/index.html'));
   if (path === '/aide-spotify') return file(res, join(ROOT, 'public/aide-spotify.html'));
-  if (path === '/extension-jam.zip') {
+  if (path === '/jam-apple-music.zip') {
     const zip = await extensionZip(join(ROOT, 'extension'), base);
-    res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="extension-jam.zip"', 'cache-control': 'no-cache' });
+    res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="jam-apple-music.zip"', 'cache-control': 'no-cache' });
     return res.end(zip);
   }
   if (SHARED[path]) return file(res, join(ROOT, SHARED[path]));
