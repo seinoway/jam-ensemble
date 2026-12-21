@@ -121,7 +121,7 @@ test('en-têtes de protection présents', async () => {
 });
 test('messages absurdes : le serveur tient', async () => {
   const cookie = await newCookie(); const code = await newRoom(cookie); const ws = await join(cookie, code);
-  const types = ['service', 'status', 'offset', 'device', 'devices', 'add', 'remove', 'up', 'skip', 'seek', 'lookup-result', 'rejoin', 'play-now', 'hello', 'clock', '__proto__'];
+  const types = ['service', 'status', 'offset', 'device', 'devices', 'add', 'remove', 'move', 'skip', 'seek', 'lookup-result', 'rejoin', 'play-now', 'hello', 'clock', '__proto__'];
   for (const type of types) for (const v of [null, {}, [], 1e999, '__proto__']) ws.send(JSON.stringify({ type, id: v, ms: v, key: v, service: v, songs: v, status: v, driftMs: v }));
   for (const x of ['null', '[]', '1', '{', '"a"', '{"type":{}}']) ws.send(x);
   await wait(300);
@@ -230,7 +230,7 @@ test('quitter pendant une reconnexion Spotify ne laisse aucun lecteur actif', as
 test('l’extension téléchargée ne marche que pour ce site', async () => {
   const zip = Buffer.from(await (await get('/jam-apple-music.zip')).arrayBuffer()).toString('latin1');
   assert.match(zip, /"matches": \[\s*"http:\/\/127\.0\.0\.1\/\*"\s*\]/);
-  for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js']) assert.ok(zip.includes(f));
+  for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js', 'popup.html', 'popup.js', 'verdict.js']) assert.ok(zip.includes(f));
 });
 test('la bibliothèque Spotify n’est visible que par son propriétaire', async () => {
   const [lina, autre] = [await newCookie(), await newCookie()]; const code = await newRoom(lina);

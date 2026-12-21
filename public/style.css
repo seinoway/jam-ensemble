@@ -117,9 +117,16 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
 .tracks span { color: var(--soft); font-size: .9rem; }
 .tracks span.missing { color: var(--tomato); white-space: normal; }
 .tracks .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.queue .acts { gap: 0; }
+.queue .tracks li { grid-template-columns: 28px 48px minmax(0, 1fr) auto; gap: 10px; }
+.queue .acts { gap: 0; flex-wrap: nowrap; }
 .queue .tracks strong, .queue .tracks span { white-space: normal; }
-.queue .acts button { padding: 0 8px; }
+.icon { width: 36px; padding: 0; border-color: transparent; color: var(--soft); display: grid; place-items: center; }
+.icon svg, .grip svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* touch-action : le doigt déplace le titre au lieu de faire défiler la page. */
+.tracks .grip { display: grid; place-items: center; width: 28px; height: 48px; margin-left: -6px; color: var(--soft); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.grip svg { stroke-width: 3; }
+.queue li.dragged { position: relative; z-index: 3; background: var(--card); border-radius: 12px; border-top-color: transparent; box-shadow: 0 6px 24px rgb(0 0 0 / .28); }
+.queue li.dragged .grip { cursor: grabbing; }
 
 .toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px);
   background: var(--night); color: #fff; padding: 12px 18px; border-radius: 12px; border: 1.5px solid #8E9BD6; z-index: 5; }
@@ -136,6 +143,9 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
 @media (min-width: 1160px) { .bar { padding-right: 0; } }
 
 @media (max-width: 480px) {
+  .queue .tracks li { grid-template-columns: 28px 48px minmax(0, 1fr); }
+  .queue .tracks .acts { grid-column: 2 / -1; justify-content: space-between; margin-top: -4px; }
+  .queue .icon { width: 44px; }
   .tracks li.list .acts { grid-column: 2 / -1; justify-content: flex-start; }
   .tracks li.list .quiet { margin-left: -10px; }
   .shelves { grid-template-columns: 1fr 1fr; }

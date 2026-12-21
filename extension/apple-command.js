@@ -13,25 +13,48 @@ export async function appleCommand(cmd, args = {}) {
   const timeout = (p, ms, code) =>
     Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error(code), { code })), ms))]);
 
+  // Relit le réglage du compte chez Apple : le lecteur se met alors à jour lui-même.
+  // On ne force jamais la valeur, un vrai contrôle parental reste respecté.
+  const readAccount = () => timeout(mk.me(), 10000, 'timeout').then((r) => r?.info ?? null, () => null);
+  const blocked = () => Boolean(mk.restrictedEnabled && mk.queue?.isEmpty);
+
   const load = async (id) => {
     if (memo.loaded === id && (!memo.seenId || memo.seenId === itemId())) return;
     if (mk.playbackState === 2) await mk.pause();
     try { mk.autoplayEnabled = false; mk.repeatMode = 0; } catch { /* selon la version */ }
     memo.loaded = null;
-    await timeout(mk.setQueue({ song: id, startPlaying: false }), 10000, 'timeout');
+    const queue = () => timeout(mk.setQueue({ song: id, startPlaying: false }), 10000, 'timeout');
+    await queue();
     // Contrôle parental du compte : Apple retire le titre explicite de la file, sans erreur.
-    if (mk.restrictedEnabled && mk.queue?.isEmpty) throw Object.assign(new Error('restricted'), { code: 'restricted' });
+    if (blocked() && Date.now() - (memo.readAt ?? 0) > 30000) {
+      memo.readAt = Date.now();
+      await readAccount();
+      if (!mk.restrictedEnabled) await queue();
+    }
+    if (blocked()) throw Object.assign(new Error('restricted'), { code: 'restricted' });
     memo.loaded = id;
     memo.seenId = null;
   };
 
   try {
+    if (cmd === 'check') {
+      const before = mk.restrictedEnabled === true;
+      const since = performance.now();
+      const info = await readAccount();
+      const call = performance.getEntriesByType('resource').filter((e) => e.startTime >= since && e.name.includes('/account/web/info')).at(-1);
+      return {
+        before, restricted: mk.restrictedEnabled === true, read: Boolean(info), http: call?.responseStatus || null,
+        account: info?.parentalControlsData?.musicParentalControlsEnabled ?? null, child: info ? info.isU13 === true : null,
+        country: mk.storefrontCountryCode ?? mk.storefrontId ?? null, lastError: memo.lastError ?? null,
+      };
+    }
     if (cmd === 'prepare') await load(args.id);
     if (cmd === 'start') {
       await load(args.id);
       // Sans geste de l'utilisateur dans l'onglet, le navigateur bloque le son.
       await timeout(Promise.resolve(mk.play()), 8000, 'gesture');
       memo.seenId = itemId();
+      memo.lastError = null;
       const pos = args.positionMs + (Date.now() - args.at);
       if (args.positionMs > 300) await mk.seekToTime(pos / 1000);
     }
@@ -87,6 +110,7 @@ export async function appleCommand(cmd, args = {}) {
     }
     return { ok: true };
   } catch (e) {
+    if (['prepare', 'start'].includes(cmd)) memo.lastError = [e?.name, e?.reason ?? e?.code, e?.message].filter(Boolean).join(' / ').slice(0, 200);
     if (e?.code === 'restricted' || e?.reason === 'CONTENT_RESTRICTED') return { error: 'restricted' };
     const gesture = e?.name === 'NotAllowedError' || e?.code === 'gesture';
     return { error: gesture ? 'gesture' : 'error', message: String(e?.message ?? e).slice(0, 200) };
