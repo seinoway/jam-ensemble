@@ -40,7 +40,7 @@ Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouver
 |---|---|
 | Son bloqué | Appuie une fois sur lecture dans l'onglet Apple Music, puis « Activer le son » |
 | Doit ouvrir Spotify | Ouvrir l'app Spotify et lancer un titre une seconde ; l'app réessaie seule |
-| « Contenu faisant l'objet d'une restriction » | Sur music.apple.com : ton compte > **Réglages** > **Contrôle parental**, activer **Restrictions du contenu**, choisir **Explicite** pour la musique, puis désactiver et recharger l'onglet. Ce réglage du site est distinct de celui de l'app Apple Music |
+| « Contenu faisant l'objet d'une restriction » | Cliquer sur l'icône Jam du navigateur : l'extension demande à Apple la cause exacte. Le réglage du site (music.apple.com, **Réglages** > **Contrôle parental**) est distinct de celui de l'app |
 | Non autorisé | Ajouter le compte dans **User Management** (voir le guide `/aide-spotify`) |
 | `INVALID_CLIENT: Invalid redirect URI` | L'adresse de retour ne correspond pas exactement |
 | Introuvable sur… | Le titre n'existe pas sur ce service : il est muet pour les personnes concernées |

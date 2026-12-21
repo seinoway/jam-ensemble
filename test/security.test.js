@@ -230,7 +230,7 @@ test('quitter pendant une reconnexion Spotify ne laisse aucun lecteur actif', as
 test('l’extension téléchargée ne marche que pour ce site', async () => {
   const zip = Buffer.from(await (await get('/jam-apple-music.zip')).arrayBuffer()).toString('latin1');
   assert.match(zip, /"matches": \[\s*"http:\/\/127\.0\.0\.1\/\*"\s*\]/);
-  for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js']) assert.ok(zip.includes(f));
+  for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js', 'popup.html', 'popup.js', 'verdict.js']) assert.ok(zip.includes(f));
 });
 test('la bibliothèque Spotify n’est visible que par son propriétaire', async () => {
   const [lina, autre] = [await newCookie(), await newCookie()]; const code = await newRoom(lina);

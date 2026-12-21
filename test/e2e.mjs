@@ -71,7 +71,8 @@ const appleSite = https.createServer({ key: readFileSync(join(tmp, 'k')), cert: 
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end(`<title>Faux Apple Music</title><script>
     const w = ms => new Promise(r => setTimeout(r, ms));
-    const mk = { isAuthorized: true, playbackState: 0, nowPlayingItem: null, _p: 0, _a: 0, _q: null, restrictedEnabled: false, queue: { isEmpty: true },
+    const mk = { isAuthorized: true, playbackState: 0, nowPlayingItem: null, _p: 0, _a: 0, _q: null, restrictedEnabled: false, compte: false, queue: { isEmpty: true },
+      async me() { await w(50); if (this.compte === null) return {}; this.restrictedEnabled = this.compte; return { info: { parentalControlsData: { musicParentalControlsEnabled: this.compte } } } },
       get currentPlaybackTime() { return (this._p + (this.playbackState === 2 ? Date.now() - this._a : 0)) / 1000 },
       api: { async music(path, p) { await w(80);
         const lib = (n, id, name, artistName, ms) => ({ id: 'i.' + n, attributes: { name, artistName, durationInMillis: ms, playParams: { id: 'i.' + n, catalogId: id } } });
@@ -259,15 +260,27 @@ try {
   // Compte Apple Music avec contrôle parental : on l'explique, et ça repart une fois levé.
   await page.click('#skip');
   await until('Geo entend un autre titre', async () => { const x = await apple(); return x.playing && x.q !== '904'; });
-  await music.evaluate(() => { MusicKit.getInstance().restrictedEnabled = true; });
+  await music.evaluate(() => { const m = MusicKit.getInstance(); m.restrictedEnabled = m.compte = true; });
   await add(friends[0], 'Bande');
   await page.click('#queue li:has-text("Bande organisée") button[data-act=play]');
-  await page.waitForSelector('#alert-text:has-text("Restrictions du contenu")', { timeout: 15000 });
+  await page.waitForSelector('#alert-text:has-text("clique sur l’icône Jam")', { timeout: 15000 });
   assert.match(await page.textContent('#people'), /titre explicite bloqué/);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/restriction.png` });
-  await music.evaluate(() => { MusicKit.getInstance().restrictedEnabled = false; });
+  const [worker] = geo.serviceWorkers(); const popup = watch(await geo.newPage());
+  const ask = async (title) => { await popup.goto(worker.url().replace("background.js", "popup.html")); await popup.waitForSelector(`h1:has-text("${title}")`, { timeout: 5000 }); };
+  await ask('La restriction est activée sur ton compte');
+  await music.evaluate(() => { MusicKit.getInstance().compte = null; }); await ask('Ton navigateur n’arrive pas à lire ton compte');
+  if (SHOTS) { await popup.setViewportSize({ width: 320, height: 420 }); await popup.screenshot({ path: `${SHOTS}/popup.png` }); }
+  assert.equal(await music.evaluate(() => MusicKit.getInstance().restrictedEnabled), true, 'jamais forcé');
+  await music.evaluate(() => { MusicKit.getInstance().compte = false; }); await ask('Débloqué');
+  await popup.close(); await page.bringToFront();
   await page.waitForSelector('#people li.on:has-text("Geo (toi)")', { timeout: 15000 });
   assert.equal((await apple()).q, '904');
+  // Onglet resté sur l'ancien réglage alors que le compte est autorisé : corrigé sans rien faire.
+  await page.click('#skip'); await until('autre titre', async () => { const x = await apple(); return x.playing && x.q !== '904'; });
+  await music.evaluate(() => { MusicKit.getInstance().restrictedEnabled = true; window.__jam.readAt = 0; });
+  await add(friends[0], 'Bande'); await page.click('#queue li:has-text("Bande organisée") button[data-act=play]');
+  await until('reprise automatique', async () => { const x = await apple(); return x.playing && x.q === '904'; });
   assert.deepEqual(errors, []);
   console.log('E2E : tout est bon.');
 } catch (e) { console.error(e); process.exitCode = 1; } finally {

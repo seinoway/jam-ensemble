@@ -237,8 +237,8 @@ const ALERTS = {
   detached: 'Tu as mis pause ou changé de titre de ton côté.',
   'no-device': 'Ouvre Spotify et lance n’importe quel titre : le jam prend le relais.',
 };
-// Le site d'Apple a son propre contrôle parental, distinct de celui de l'app.
-const RESTRICTED = 'Le site d’Apple Music bloque les titres explicites, même si ton app les accepte : il a son propre réglage. Sur music.apple.com : ton compte > Réglages > Contrôle parental. Active « Restrictions du contenu », choisis Explicite pour la musique, puis désactive-le et recharge l’onglet.';
+// L'extension, à partir de la 1.4.0, demande à Apple la cause exacte.
+const RESTRICTED = 'Le site d’Apple Music bloque les titres explicites, même si ton app les accepte. Pour savoir pourquoi, clique sur l’icône Jam dans la barre de ton navigateur (menu Extensions, la pièce de puzzle).';
 // Une extension d'avant la 1.3.1 ne sait pas reconnaître ce blocage : on le propose.
 const alertFor = (m) => (m.status === 'restricted' ? RESTRICTED
   : m.status === 'error' && m.service === 'apple' && state.target.track?.explicit ? `La lecture n’a pas démarré. Si Apple Music parle de restriction : ${RESTRICTED}`
