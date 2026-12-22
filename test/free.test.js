@@ -7,13 +7,13 @@ import { registerHooks } from 'node:module';
 registerHooks({ resolve: (id, ctx, next) => next(id === './sync-driver.js' && ctx.parentURL?.includes('/public/js/') ? new URL('../extension/sync-driver.js', import.meta.url).href : id, ctx) });
 const { FreeBackend } = await import('../public/js/spotify-free.js');
 
-function setup() {
+function setup(hidden = () => false) {
   const calls = []; const on = {}; let time = 1e6;
   const player = { addListener: (n, f) => { on[n] = f; } };
   for (const n of ['play', 'pause', 'resume', 'seek', 'loadUri', 'destroy']) player[n] = (x) => { calls.push(x === undefined ? n : `${n} ${x}`); if (n === 'loadUri') setTimeout(() => on.ready()); };
   const box = { replaceChildren() {} }; const slot = { parentNode: { querySelector: () => null } };
   const api = { createController: (el, o, cb) => { calls.push(`create ${o.uri}`); cb(player); setTimeout(() => on.ready()); } };
-  const backend = new FreeBackend(box, () => 0, { load: async () => ({ api, slot }), now: () => time });
+  const backend = new FreeBackend(box, () => 0, { load: async () => ({ api, slot }), now: () => time, hidden });
   const say = (data) => on.playback_update({ data: { isPaused: false, isBuffering: false, ...data } });
   return { backend, calls, say, pass: (ms) => { time += ms; } };
 }
@@ -65,4 +65,15 @@ test('lecteur sans nouvelles depuis longtemps : rouvert', async () => {
   pass(61000); await assert.rejects(backend.read(), { code: 'stalled' });
   await backend.prepare(track('A'));
   assert.deepEqual(calls, ['create spotify:track:A', 'play', 'destroy', 'create spotify:track:A']);
+});
+test('page cachée : le titre suivant attend, sans passer pour un son bloqué', async () => {
+  let hidden = false;
+  const { backend, say, pass } = setup(() => hidden);
+  await backend.prepare(track('A')); await backend.start(track('A'), 0);
+  say({ playingURI: 'spotify:track:A', duration: 200000, position: 4000 });
+  hidden = true; pass(500); assert.equal((await backend.read()).held, undefined, 'le titre en cours continue');
+  await backend.prepare(track('B')); await backend.start(track('B'), 0);
+  pass(30000); assert.equal((await backend.read()).held, 'hidden');
+  hidden = false; say({ playingURI: 'spotify:track:B', duration: 200000, position: 900 });
+  assert.equal((await backend.read()).playing, true);
 });

@@ -25,7 +25,7 @@ async function openWidget(box) {
 }
 
 export class FreeBackend {
-  #box; #offset; #load; #now;
+  #box; #offset; #load; #now; #hidden;
   #player = null;
   #track = null;
   #last = null; // dernier état annoncé par le lecteur, et son heure
@@ -35,11 +35,12 @@ export class FreeBackend {
   #playAt = 0;
   #moved = false; // le son a vraiment démarré depuis le dernier départ
 
-  constructor(box, clockOffset, { load = openWidget, now = Date.now } = {}) {
+  constructor(box, clockOffset, { load = openWidget, now = Date.now, hidden = () => globalThis.document?.hidden } = {}) {
     this.#box = box;
     this.#offset = clockOffset;
     this.#load = load;
     this.#now = now;
+    this.#hidden = hidden;
   }
 
   #onUpdate({ playingURI: uri = '', isPaused, isBuffering, duration = 0, position = 0 }) {
@@ -113,6 +114,9 @@ export class FreeBackend {
     const l = this.#last;
     const at = now + this.#offset();
     if (this.#held) return { held: this.#held, at };
+    // Spotify recharge son lecteur à chaque titre, et le navigateur ne lance pas un lecteur
+    // neuf dans une page cachée (jeu en plein écran, autre onglet) : il attend qu'on revienne.
+    if (!this.#moved && this.#hidden() && now - this.#playAt > 5000) return { held: 'hidden', at };
     const age = l ? now - l.at : 0;
     const ended = Boolean(l?.duration) && l.position >= l.duration;
     const playing = Boolean(l) && !l.isPaused;

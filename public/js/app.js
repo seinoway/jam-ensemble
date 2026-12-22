@@ -252,7 +252,7 @@ function useFree() {
   free = createFreeDriver({
     box: $('free-box'),
     clockOffset: () => clock.offset,
-    onStatus: (s) => { lastStatus = { type: 'status', ...s }; send(lastStatus); },
+    onStatus: (s) => { lastStatus = { type: 'status', ...s }; send(lastStatus); if (s.status === 'hidden') $('free-game').open = true; },
   });
   keepAwake(true);
   free.setOffset(me()?.offsetMs ?? 0);
@@ -269,6 +269,12 @@ let freeLogin = false;
 document.addEventListener('visibilitychange', () => {
   if (freeLogin && !document.hidden) { freeLogin = false; useFree(); }
 });
+
+// Chrome et Edge savent garder une page active derrière un jeu, si on les lance ainsi.
+const behindGame = (app) => `${app} --user-data-dir="%LOCALAPPDATA%\\Jam" --no-first-run --disable-backgrounding-occluded-windows ${location.origin}`;
+$('free-game-copy').append(
+  copyButton('Copier pour Chrome', behindGame('chrome'), 'Copié. Colle-le dans la fenêtre Exécuter.'),
+  copyButton('Copier pour Edge', behindGame('msedge'), 'Copié. Colle-le dans la fenêtre Exécuter.'));
 
 $('use-free').onclick = useFree;
 $('use-spotify').onclick = useSpotify;
@@ -310,6 +316,7 @@ const ALERTS = {
   'no-device': 'Ouvre Spotify et lance n’importe quel titre : le jam prend le relais.',
   premium: 'Ton compte Spotify est gratuit. Tu peux écouter avec le lecteur de cette page.',
   ad: 'Pub Spotify en cours. On te remet avec le groupe juste après.',
+  hidden: 'La page était cachée : ton navigateur attendait que tu reviennes pour lancer ce titre.',
   preview: 'Spotify ne joue ici qu’un extrait. Connecte-toi à ton compte dans ce navigateur, puis reviens. Si ça continue, essaie avec Chrome.',
 };
 // L'extension, à partir de la 1.4.0, demande à Apple la cause exacte.
@@ -324,7 +331,7 @@ const alertFor = (m) => (m.status === 'restricted' ? RESTRICTED
 const CALM = ['ok', 'unchecked', 'idle', 'paused', 'starting', 'busy', 'not-ready'];
 const PEOPLE = {
   unchecked: 'en lecture', idle: 'prêt', paused: 'en pause', starting: 'arrive…', busy: 'arrive…', 'not-ready': 'arrive…', unavailable: 'titre absent', detached: 'en pause de son côté',
-  'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', restricted: 'titre explicite bloqué', premium: 'sans Premium', ad: 'en pub', preview: 'extrait seulement',
+  'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', restricted: 'titre explicite bloqué', premium: 'sans Premium', ad: 'en pub', hidden: 'page cachée', preview: 'extrait seulement',
 };
 const statusOf = (m) => (!m.service ? 'choisit son service'
   : m.status === 'ok' ? (Math.abs(m.driftMs) < 1000 ? 'en rythme' : 'se recale…') : PEOPLE[m.status] ?? 'a un souci');
