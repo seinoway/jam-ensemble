@@ -821,7 +821,9 @@ function enter(c, service = null) {
   pending = service;
   if (service) look(service === 'free' ? 'spotify' : service);
   else if (config.flash?.spotify === code) look('spotify');
-  tab.set({ code, service });
+  // « Spotify gratuit » survit à un rechargement et au passage par la connexion Spotify.
+  const before = tab.get();
+  tab.set({ code, service: service ?? (before.code === code && before.service === 'free' ? 'free' : null) });
   history.replaceState(null, '', `/j/${code}`);
   $('home').hidden = true;
   $('room').hidden = false;

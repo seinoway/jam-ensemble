@@ -41,6 +41,21 @@ test('garde l’appareil choisi dans les options', async () => {
   s.backend.choose('pc');
   assert.equal(await s.play(), 'pc');
 });
+test('reconnaît la copie locale d’un titre, sans la confondre avec un homonyme', async () => {
+  const asked = { uri: 'spotify:track:demande', title: 'Intro', artist: 'Artiste', durationMs: 200000 };
+  const same = async (more) => {
+    const item = { uri: 'spotify:track:autre', name: 'Intro', artists: [{ name: 'Artiste' }], duration_ms: 200400, ...more };
+    const backend = new SpotifyBackend({ request: async () => ({ is_playing: true, progress_ms: 1, item }) });
+    backend.track = { spotify: asked };
+    return (await backend.read()).sameTrack;
+  };
+  assert.equal(await same({ uri: asked.uri, name: 'x' }), true, 'le titre demandé');
+  assert.equal(await same({}), true, 'copie locale, sans linked_from');
+  assert.equal(await same({ name: 'x', linked_from: { uri: asked.uri } }), true, 'copie locale annoncée');
+  assert.equal(await same({ artists: [{ name: 'Autre' }] }), false, 'homonyme d’un autre artiste');
+  assert.equal(await same({ duration_ms: 95000 }), false, 'autre version, plus courte');
+  assert.equal(await same({ name: 'Outro' }), false, 'autre titre');
+});
 test('sans appareil, demande d’ouvrir Spotify', async () => {
   await assert.rejects(spotify([]).play(), (e) => e.code === 'no-device');
 });
