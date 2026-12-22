@@ -267,7 +267,7 @@ try {
   assert.match(await page.textContent('#people'), /titre explicite bloqué/);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/restriction.png` });
   const [worker] = geo.serviceWorkers(); const popup = watch(await geo.newPage());
-  const ask = async (title) => { await popup.goto(worker.url().replace("background.js", "popup.html")); await popup.waitForSelector(`h1:has-text("${title}")`, { timeout: 5000 }); };
+  const ask = async (title) => { await popup.goto(worker.url().replace("background.js", "popup.html")); await popup.click("#explicit summary"); await popup.waitForSelector(`#title:has-text("${title}")`, { timeout: 5000 }); };
   await ask('La restriction est activée sur ton compte');
   await music.evaluate(() => { MusicKit.getInstance().compte = null; }); await ask('Ton navigateur n’arrive pas à lire ton compte');
   if (SHOTS) { await popup.setViewportSize({ width: 320, height: 420 }); await popup.screenshot({ path: `${SHOTS}/popup.png` }); }
