@@ -5,7 +5,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { MAX_LIST, Playback } from './lib/playback.js';
-import { SyncDriver } from './lib/sync-driver.js';
+import { SyncDriver } from './extension/sync-driver.js';
 import { SpotifyBackend, finishLogin, spotifyClientId, startLogin } from './lib/spotify.js';
 import { extensionZip } from './lib/extension-zip.js';
 import { checked, spotifyLibrary, appleKeysReady, appleToken, lookup, parseLink, resolve, searchApple, searchSpotify } from './lib/catalog.js';
@@ -22,6 +22,7 @@ const ROOM_IDLE_MS = 2 * 3600e3;
 const MAX_SESSIONS = 5000;
 const LIST_PAGE = 50; // titres par envoi quand on ajoute une playlist
 const MAX_SOCKETS = 6; // onglets par personne
+const LINK_MS = 60e3; // validité du jeton qui relie Spotify à l'extension
 const MEMBER_GRACE_MS = 60e3; // temps laissé pour revenir après une coupure
 
 // ---------- Limites de débit ----------
@@ -56,19 +57,58 @@ function sessionFrom(req) {
   return s || null;
 }
 
+function newSession(sid) {
+  const s = {
+    id: randomBytes(6).toString('base64url'), spotify: null, spotifyAt: 0, login: null, loginEpoch: 0, flash: null, sockets: 0, seen: Date.now(),
+    allowRoom: limiter(5, 1 / 30), allowSearch: limiter(25, 1), allowAdd: limiter(20, 0.5),
+  };
+  if (sessions.size >= MAX_SESSIONS) {
+    const idle = [...sessions].find(([, x]) => !x.spotify && !x.sockets);
+    if (idle) sessions.delete(idle[0]);
+  }
+  sessions.set(sid, s);
+  return s;
+}
+
+// L'extension rejoint un jam sans page ouverte. Elle n'utilise jamais le cookie
+// du site : une autre extension ne peut donc pas agir au nom de la personne.
+// Sa clé, tirée au hasard, sert seulement à retrouver sa place après une coupure.
+function extensionSession(req) {
+  if (!/^chrome-extension:\/\/[a-p]{32}$/.test(req.headers.origin ?? '')) return null;
+  const key = /^jam\.([\w-]{32})$/.exec(req.headers['sec-websocket-protocol'] ?? '')?.[1];
+  if (!key) return null;
+  const sid = `ext:${key}`; // « : » est impossible dans un cookie de session
+  const s = sessions.get(sid) ?? newSession(sid);
+  s.extension = true;
+  s.seen = Date.now();
+  return s;
+}
+
+// Compte Spotify connecté sur le site, à confier à l'extension du même navigateur.
+// Le jeton ne sert qu'une fois, et seule la page de la personne peut l'obtenir.
+const links = new Map(); // jeton -> { from, at }
+function createLink(from) {
+  for (const [token, l] of links) if (l.from === from || Date.now() - l.at > LINK_MS) links.delete(token);
+  const token = randomBytes(24).toString('base64url');
+  links.set(token, { from, at: Date.now() });
+  return token;
+}
+function claimLink(token, session) {
+  const link = links.get(token);
+  if (!session.extension || !link) return false;
+  links.delete(token);
+  if (Date.now() - link.at > LINK_MS || !link.from.spotify) return false;
+  session.spotify = link.from.spotify;
+  session.spotifyAt = Date.now();
+  if (!inAnyRoom(link.from)) link.from.spotify = null; // le site n'en a plus besoin
+  return true;
+}
+
 function openSession(req, res) {
   let s = sessionFrom(req);
   if (!s) {
     const sid = randomBytes(24).toString('base64url');
-    s = {
-      id: randomBytes(6).toString('base64url'), spotify: null, spotifyAt: 0, login: null, loginEpoch: 0, flash: null, sockets: 0, seen: Date.now(),
-      allowRoom: limiter(5, 1 / 30), allowSearch: limiter(25, 1), allowAdd: limiter(20, 0.5),
-    };
-    if (sessions.size >= MAX_SESSIONS) {
-      const idle = [...sessions].find(([, x]) => !x.spotify && !x.sockets);
-      if (idle) sessions.delete(idle[0]);
-    }
-    sessions.set(sid, s);
+    s = newSession(sid);
     res.setHeader('set-cookie', `${isHttps(req) ? '__Host-' : ''}jam_sid=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isHttps(req) ? '; Secure' : ''}`);
   }
   return s;
@@ -335,7 +375,7 @@ const TYPES = {
   '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json',
 };
 // Fichiers partagés entre le serveur, la page et l'extension.
-const SHARED = { '/js/sync-driver.js': 'lib/sync-driver.js', '/js/apple-command.js': 'extension/apple-command.js' };
+const SHARED = Object.fromEntries(['sync-driver', 'apple-driver', 'apple-command'].map((n) => [`/js/${n}.js`, `extension/${n}.js`]));
 
 const json = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -398,6 +438,10 @@ async function handle(req, res) {
     const room = createRoom(s.id);
     return room ? json(res, 200, { code: room.code }) : json(res, 503, { error: 'Trop de jams ouverts, réessaie plus tard.' });
   }
+  if (path === '/api/extension-link' && req.method === 'POST') {
+    const s = fromOurPage(req) ? sessionFrom(req) : null;
+    return s?.spotify ? json(res, 200, { token: createLink(s) }) : json(res, 403, { error: 'Connecte d’abord ton compte Spotify.' });
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Méthode non autorisée' });
 
   if (path === '/healthz') return json(res, 200, { ok: true });
@@ -423,7 +467,7 @@ async function handle(req, res) {
     if (!fromOurPage(req)) return redirect(res, '/');
     const s = openSession(req, res);
     const login = startLogin(`${base}/auth/spotify/callback`);
-    s.login = { state: login.state, verifier: login.verifier, room: cleanCode(url.searchParams.get('room')) };
+    s.login = { state: login.state, verifier: login.verifier, room: cleanCode(url.searchParams.get('room')), extension: url.searchParams.has('extension') };
     return redirect(res, login.url);
   }
   if (path === '/auth/spotify/callback') {
@@ -431,7 +475,7 @@ async function handle(req, res) {
     const login = s?.login;
     const back = (error) => {
       if (s) s.flash = error ? { error } : { spotify: login.room };
-      redirect(res, login?.room ? `/j/${login.room}` : '/');
+      redirect(res, login?.extension ? '/extension-spotify' : login?.room ? `/j/${login.room}` : '/');
     };
     if (!login || url.searchParams.get('state') !== login.state) return back('La connexion a expiré, recommence.');
     s.login = null;
@@ -454,7 +498,7 @@ async function handle(req, res) {
   }
 
   if (path === '/' || /^\/j\/[A-Za-z0-9-]{1,14}$/.test(path)) return file(res, join(ROOT, 'public/index.html'));
-  if (path === '/aide-spotify') return file(res, join(ROOT, 'public/aide-spotify.html'));
+  if (path === '/aide-spotify' || path === '/extension-spotify') return file(res, join(ROOT, `public${path}.html`));
   if (path === '/jam-apple-music.zip') {
     const zip = await extensionZip(join(ROOT, 'extension'), base);
     res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="jam-apple-music.zip"', 'cache-control': 'no-cache' });
@@ -520,10 +564,12 @@ server.on('upgrade', (req, socket, head) => {
   // brutale du client arrêterait tout le serveur.
   const onError = () => socket.destroy();
   socket.on('error', onError);
-  const session = sessionFrom(req);
   let sameSite = false;
   try { sameSite = new URL(req.headers.origin).host === new URL(baseUrl(req)).host; } catch { /* pas d'origine */ }
-  if (req.url !== '/ws' || !session || !sameSite || session.sockets >= MAX_SOCKETS) {
+  let session = null;
+  if (req.url === '/ws' && sameSite) session = sessionFrom(req);
+  if (req.url === '/ws-extension') session = extensionSession(req);
+  if (!session || session.sockets >= MAX_SOCKETS) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
   }
@@ -625,6 +671,12 @@ function connect(ws, session) {
       case 'rejoin':
         me.driver?.rejoin();
         return;
+      case 'claim':
+        if (!claimLink(msg.token, session)) throw new Error('La connexion a expiré, recommence.');
+        await setService(room, me, null);
+        await setService(room, me, 'spotify');
+        send(ws, { type: 'claimed' });
+        return broadcast(room);
       case 'devices':
         if (me.backend) send(ws, { type: 'devices', devices: await me.backend.refreshDevices(), chosen: me.backend.deviceId });
         return;

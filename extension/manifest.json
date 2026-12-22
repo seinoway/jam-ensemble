@@ -1,11 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Jam – lecteur Apple Music",
-  "version": "1.4.0",
-  "description": "Laisse la page du jam piloter ton onglet Apple Music et y lire tes titres et playlists.",
+  "name": "Jam – Spotify et Apple Music",
+  "version": "1.5.0",
+  "description": "Rejoins un jam avec son code, ou laisse la page du jam piloter ton onglet Apple Music et y lire tes titres.",
   "minimum_chrome_version": "116",
   "permissions": [
-    "scripting"
+    "scripting",
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
     "https://music.apple.com/*"
@@ -27,7 +29,7 @@
     }
   ],
   "action": {
-    "default_title": "Vérifier Apple Music",
+    "default_title": "Jam",
     "default_popup": "popup.html"
   }
 }

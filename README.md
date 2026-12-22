@@ -34,13 +34,15 @@ Sur ton ordinateur, ouvre le site et clique **Apple Music** : l'installation est
 
 Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouverts (le jam et Apple Music).
 
+**Juste écouter, avec l'extension :** pas besoin de garder le site ouvert. Clique sur l'icône Jam du navigateur, colle le code ou le lien du jam, choisis ton service, puis **Rejoindre**. Avec Apple Music, seul son onglet doit rester ouvert. Avec Spotify, connecte ton compte dans l'onglet qui s'ouvre : le son sort ensuite de ton app Spotify. Pour ajouter des titres, passe par le site.
+
 ## En cas de souci
 
 | Message | Solution |
 |---|---|
 | Son bloqué | Appuie une fois sur lecture dans l'onglet Apple Music, puis « Activer le son » |
 | Doit ouvrir Spotify | Ouvrir l'app Spotify et lancer un titre une seconde ; l'app réessaie seule |
-| « Contenu faisant l'objet d'une restriction » | Cliquer sur l'icône Jam du navigateur : l'extension demande à Apple la cause exacte. Le réglage du site (music.apple.com, **Réglages** > **Contrôle parental**) est distinct de celui de l'app |
+| « Contenu faisant l'objet d'une restriction » | Cliquer sur l'icône Jam du navigateur, puis « Un titre explicite est bloqué ? » : l'extension demande à Apple la cause exacte. Le réglage du site (music.apple.com, **Réglages** > **Contrôle parental**) est distinct de celui de l'app |
 | Non autorisé | Ajouter le compte dans **User Management** (voir le guide `/aide-spotify`) |
 | `INVALID_CLIENT: Invalid redirect URI` | L'adresse de retour ne correspond pas exactement |
 | Introuvable sur… | Le titre n'existe pas sur ce service : il est muet pour les personnes concernées |

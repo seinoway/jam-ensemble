@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr" data-service="spotify">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="jam-app" content="1">
+<meta name="theme-color" content="#E3ECF8">
+<title>Relier Spotify à l’extension Jam</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script src="/js/theme.js"></script>
+</head>
+<body>
+<button id="theme" class="theme">
+  <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"/></svg>
+  <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M5.3 18.7l1.5-1.5M17.2 6.8l1.5-1.5"/></svg>
+</button>
+<main class="home">
+  <h1 id="title">Relier Spotify</h1>
+  <p class="lede" id="text" role="status">Un instant…</p>
+  <button class="primary" id="go" hidden>Continuer avec Spotify</button>
+</main>
+<script type="module" src="/js/extension-spotify.js"></script>
+</body>
+</html>

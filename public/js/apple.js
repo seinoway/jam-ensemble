@@ -1,15 +1,7 @@
 // Lecteur Apple Music : MusicKit dans la page, ou onglet music.apple.com via l'extension.
-import { SyncDriver, SyncError } from './sync-driver.js';
+import { appleDriver } from './apple-driver.js';
 import { appleCommand } from './apple-command.js';
 import { steadyTimeout } from './timer.js';
-
-const MESSAGES = {
-  'no-tab': 'Ouvre Apple Music dans un onglet et garde-le ouvert.',
-  'not-ready': 'Apple Music charge encore, patiente un instant.',
-  'signed-out': 'Connecte-toi à ton compte dans l’onglet Apple Music.',
-  'not-approved': 'Ton extension Jam est ancienne : réinstalle-la depuis ce site.',
-  gesture: 'Le navigateur bloque le son : clique sur « Activer le son ».',
-};
 
 export const hasExtension = () => Boolean(document.documentElement.dataset.jamExtension);
 
@@ -44,28 +36,6 @@ export function loadMusicKit(token) {
   return musicKit;
 }
 
-// `clockOffset()` : écart entre l'horloge de cet appareil et celle du serveur.
 export function createAppleDriver({ viaExtension, clockOffset, onStatus }) {
-  const command = viaExtension ? extensionCommand : appleCommand;
-  let track = null;
-  const call = async (cmd, args = {}) => {
-    const r = await command(cmd, args);
-    if (r?.error) throw new SyncError(r.error, MESSAGES[r.error] ?? r.message);
-    return r;
-  };
-  const backend = {
-    prepare: (t) => { track = t; return call('prepare', { id: t.apple.id }); },
-    start: (t, positionMs) => { track = t; return call('start', { id: t.apple.id, positionMs, at: Date.now() }); },
-    pause: () => call('pause'),
-    seek: (positionMs) => call('seek', { positionMs, at: Date.now() }),
-    read: async () => {
-      const r = await call('read', { id: track.apple.id });
-      return { ...r, at: r.at + clockOffset() };
-    },
-  };
-  return new SyncDriver({
-    service: 'apple', backend, onStatus, setTimer: steadyTimeout,
-    now: () => Date.now() + clockOffset(),
-    latencyMs: 200, toleranceMs: 300, settleMs: 1500, pollMs: 3000,
-  });
+  return appleDriver({ command: viaExtension ? extensionCommand : appleCommand, clockOffset, onStatus, setTimer: steadyTimeout });
 }
