@@ -151,7 +151,9 @@ test('la lecture ne démarre que chez qui a choisi Spotify', async () => {
   assert.equal(played, 0, 'connecté mais sans avoir choisi Spotify');
   ws.send(JSON.stringify({ type: 'service', service: 'spotify' })); await wait(500);
   assert.ok(played > 0, 'le test doit vraiment pouvoir lancer une lecture');
-  ws.close();
+  const closed = new Promise((resolve) => ws.once('close', resolve));
+  ws.send(JSON.stringify({ type: 'leave' }));
+  await closed;
 });
 test('mauvais code : connexion fermée, et code trop long à deviner', async () => {
   const cookie = await newCookie(); const code = await newRoom(cookie);

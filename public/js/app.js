@@ -59,20 +59,30 @@ const now = () => Date.now() + clock.offset;
 const send = (msg) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg)); };
 
 function connect() {
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws = socket;
+  let welcomed = false;
   ws.onopen = () => {
+    if (socket !== ws || left) return socket.close();
     retry = 0;
     send({ type: 'hello', code, name: store.get('jam-name') });
     syncClock();
   };
-  ws.onmessage = ({ data }) => onMessage(JSON.parse(data));
+  ws.onmessage = ({ data }) => {
+    if (socket !== ws || left) return;
+    const m = JSON.parse(data);
+    if (m.type === 'welcome') welcomed = true;
+    if (m.type === 'error' && !welcomed) return exitRoom(m.message);
+    onMessage(m);
+  };
   ws.onclose = async () => {
-    if (left) return;
+    if (socket !== ws || left) return;
     toast('Connexion perdue, on revient…');
     setTimeout(async () => {
       // Renouvelle la session au passage si le serveur a redémarré.
+      if (socket !== ws || left) return;
       await loadConfig().catch(() => {});
-      connect();
+      if (socket === ws && !left) connect();
     }, Math.min(1000 * 2 ** retry++, 15000));
   };
 }
@@ -101,12 +111,9 @@ function onMessage(m) {
     stopApple();
     return toast('Apple Music joue maintenant depuis un autre onglet.');
   }
-  if (m.type === 'gone' || m.type === 'kicked') {
-    left = true;
-    ws.close();
-    stopApple();
-    goHome(m.type === 'gone' ? 'Ce jam n’existe pas ou plus. Demande un nouveau lien.' : 'Le créateur du jam t’en a retiré.');
-  }
+  if (m.type === 'gone') return exitRoom('Ce jam n’existe pas ou plus. Demande un nouveau lien.');
+  if (m.type === 'kicked') return exitRoom('Le créateur du jam t’en a retiré.');
+  if (m.type === 'left') return exitRoom('Tu as quitté le jam dans un autre onglet.');
 }
 
 function onWelcome(m) {
@@ -518,12 +525,24 @@ $('invite').onclick = async () => {
     if (e.name !== 'AbortError') toast(url);
   }
 };
-$('leave').onclick = () => {
+function exitRoom(message) {
   left = true;
-  config.spotifyConnected = false; // le serveur oublie l'autorisation
-  send({ type: 'leave' });
+  clearInterval(clock.timer);
+  clearTimeout(searchTimer);
+  searchRun++;
+  found = null;
+  listReply?.(null);
+  ws?.close();
+  ws = null;
+  pending = null;
+  choosing = false;
+  config.spotifyConnected = false;
   stopApple();
-  goHome();
+  goHome(message);
+}
+$('leave').onclick = () => {
+  send({ type: 'leave' });
+  exitRoom();
 };
 
 let searchTimer;
@@ -618,9 +637,11 @@ function sendList(tracks) {
   });
 }
 
+const MAX_IMPORT = 200;
 let adding = false;
 async function addWhole(list, button) {
   const { name } = list;
+  const socket = ws;
   if (adding) return toast('Un ajout est déjà en cours, attends qu’il se termine.');
   adding = button.disabled = true;
   button.textContent = 'Ajout…';
@@ -628,10 +649,11 @@ async function addWhole(list, button) {
   let full = false;
   try {
     let offset = 0;
-    for (let page = 0; page < 10 && offset != null && !full && !left; page++) {
+    for (let page = 0; page < 10 && offset != null && !full && !left && total < MAX_IMPORT; page++) {
       const { tracks, next } = await readShelf(list, offset);
+      if (socket !== ws || left) return;
       if (tracks.length) {
-        const r = await sendList(tracks);
+        const r = await sendList(tracks.slice(0, MAX_IMPORT - total));
         if (!r) return;
         total += r.added;
         full = r.full;

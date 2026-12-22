@@ -6,6 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -56,14 +57,14 @@ const spotify = http.createServer(async (req, res) => {
     return out(200, { tracks: { items: SONGS.map((s, i) => [s, i]).filter(([s]) => q === `isrc:${s[3].toLowerCase()}` || `${s[0]} ${s[1]}`.toLowerCase().includes(q)).map(([, i]) => spTrack(i)) } });
   }
   out(404, { error: { message: 'inconnu' } });
-}).listen(4801);
+}).listen(4801, '127.0.0.1');
 
 // --- faux catalogue iTunes (sans les titres 3 et 4) ---
 const itunes = http.createServer((req, res) => {
   const q = new URL(req.url, 'http://x').searchParams.get('term')?.toLowerCase() ?? '';
   res.end(JSON.stringify({ results: SONGS.map((s, i) => [s, i]).filter(([s, i]) => i < 3 && `${s[0]} ${s[1]}`.toLowerCase().includes(q))
     .map(([s, i]) => ({ kind: 'song', trackId: 900 + i, trackName: s[0], artistName: s[1], collectionName: 'Album', trackTimeMillis: s[2] + 400, isStreamable: true })) }));
-}).listen(4802);
+}).listen(4802, '127.0.0.1');
 
 // --- faux music.apple.com ---
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=music.apple.com', '-keyout', join(tmp, 'k'), '-out', join(tmp, 'c')], { stdio: 'ignore' });
@@ -88,10 +89,10 @@ const appleSite = https.createServer({ key: readFileSync(join(tmp, 'k')), cert: 
       async seekToTime(s) { await w(150); this._p = s * 1000; this._a = Date.now() } };
     window.MusicKit = { getInstance: () => mk };
   </script>`);
-}).listen(4803);
+}).listen(4803, '127.0.0.1');
 
-const server = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, stdio: 'inherit', env: { ...process.env, PORT: '4800', BASE_URL: '', SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef', SPOTIFY_API_URL: 'http://127.0.0.1:4801', SPOTIFY_ACCOUNTS_URL: 'http://127.0.0.1:4801', ITUNES_URL: 'http://127.0.0.1:4802', NO_PROXY: '*' } });
-const ext = new URL('../extension', import.meta.url).pathname;
+const server = spawn(process.execPath, ['server.js'], { cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: 'inherit', env: { ...process.env, PORT: '4800', BASE_URL: '', RENDER_EXTERNAL_URL: '', APPLE_TEAM_ID: '', SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef', SPOTIFY_API_URL: 'http://127.0.0.1:4801', SPOTIFY_ACCOUNTS_URL: 'http://127.0.0.1:4801', ITUNES_URL: 'http://127.0.0.1:4802', NO_PROXY: '*' } });
+const ext = fileURLToPath(new URL('../extension', import.meta.url));
 let geo; let browser;
 try {
   await until('serveur', () => fetch('http://127.0.0.1:4800/healthz').then((r) => r.ok, () => false));
@@ -99,7 +100,7 @@ try {
     channel: 'chromium', headless: true, viewport: { width: 1100, height: 860 }, ignoreHTTPSErrors: true,
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--host-resolver-rules=MAP music.apple.com:443 127.0.0.1:4803', '--ignore-certificate-errors', '--no-proxy-server'],
   });
-  browser = await chromium.launch({ args: ['--no-proxy-server'] });
+  browser = await chromium.launch({ channel: 'chromium', args: ['--no-proxy-server'] });
   const errors = [];
   const watch = (p) => { p.on('pageerror', (e) => errors.push(e.message)); return p; };
 

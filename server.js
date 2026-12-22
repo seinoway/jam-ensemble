@@ -184,29 +184,32 @@ function appleRemote(room, preferred) {
   });
 }
 
-function memberView(m) {
+function memberView(m, recipient) {
+  const self = m === recipient;
   return {
     id: m.id, name: m.name, service: m.service, online: m.sockets.size > 0,
-    status: m.status, message: m.message, driftMs: m.driftMs, offsetMs: m.offsetMs,
-    device: m.backend?.devices.find((d) => d.id === m.backend.deviceId)?.name ?? null,
+    status: m.status, message: self ? m.message : null, driftMs: m.driftMs, offsetMs: m.offsetMs,
+    device: self ? m.backend?.devices.find((d) => d.id === m.backend.deviceId)?.name ?? null : null,
   };
 }
 
-function snapshot(room) {
+function snapshot(room, recipient) {
   const p = room.playback;
-  return { type: 'state', code: room.code, owner: room.owner, target: p.target(), members: [...room.members.values()].map(memberView) };
+  const members = [...room.members.values()].map((m) => memberView(m, recipient));
+  return { type: 'state', code: room.code, owner: room.owner, target: p.target(), members };
 }
 
 const send = (ws, msg) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); };
 
 // La file peut être longue : chaque page ne la reçoit que si elle a changé.
 function broadcast(room) {
-  const state = snapshot(room);
   const queue = room.playback.queue.map(({ id, title, artist, artwork, addedBy, missing }) => ({ id, title, artist, artwork, addedBy, missing }));
   const version = JSON.stringify(queue);
-  const light = JSON.stringify(state);
-  let full;
   for (const m of room.members.values()) {
+    if (!m.sockets.size) continue;
+    const state = snapshot(room, m);
+    const light = JSON.stringify(state);
+    let full;
     for (const ws of m.sockets) {
       if (ws.readyState !== ws.OPEN) continue;
       if (ws.queueSent === version) { ws.send(light); continue; }
@@ -756,9 +759,12 @@ function connect(ws, session) {
       case 'resume': changed = p.resume(); break;
       case 'seek': changed = p.seek(msg.id, msg.ms); break;
       case 'leave':
-        me.sockets.delete(ws);
+        // Une session est un seul membre, même lorsque le jam est ouvert deux fois.
+        for (const other of me.sockets) {
+          if (other !== ws) send(other, { type: 'left' });
+          other.close();
+        }
         dropMember(room, me, true);
-        ws.close();
         return;
       // Le créateur sort quelqu'un du jam ; le lien change pour qu'il ne revienne pas.
       case 'kick': {
