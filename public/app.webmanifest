@@ -1,2 +1,2 @@
 { "name": "Jam", "short_name": "Jam", "start_url": "/", "display": "standalone", "background_color": "#E3ECF8", "theme_color": "#E3ECF8",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+  "icons": [{ "src": "/icon.svg?v=2", "sizes": "any", "type": "image/svg+xml" }] }
