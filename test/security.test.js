@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
 const PORT = 4910;
@@ -28,7 +29,7 @@ before(async () => {
     if (req.url.startsWith('/search')) return out(200, { tracks: { items: [TRACK] }, results: [] });
     return out(200, { devices: [DEVICE], tracks: { items: [] } });
   }).listen(PORT + 1);
-  server = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT, BASE_URL: '', NO_PROXY: '*', SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef', SPOTIFY_API_URL: `http://127.0.0.1:${PORT + 1}`, SPOTIFY_ACCOUNTS_URL: `http://127.0.0.1:${PORT + 1}`, ITUNES_URL: `http://127.0.0.1:${PORT + 1}` } });
+  server = spawn('node', ['server.js'], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { ...process.env, PORT, BASE_URL: '', NO_PROXY: '*', SPOTIFY_CLIENT_ID: '0123456789abcdef0123456789abcdef', SPOTIFY_API_URL: `http://127.0.0.1:${PORT + 1}`, SPOTIFY_ACCOUNTS_URL: `http://127.0.0.1:${PORT + 1}`, ITUNES_URL: `http://127.0.0.1:${PORT + 1}` } });
   for (let i = 0; i < 50; i++) { if (await fetch(`${BASE}/healthz`).then((r) => r.ok, () => false)) return; await wait(100); }
 });
 after(() => { server.kill(); spotify.close(); });
@@ -230,7 +231,41 @@ test('quitter pendant une reconnexion Spotify ne laisse aucun lecteur actif', as
 test('l’extension téléchargée ne marche que pour ce site', async () => {
   const zip = Buffer.from(await (await get('/jam-apple-music.zip')).arrayBuffer()).toString('latin1');
   assert.match(zip, /"matches": \[\s*"http:\/\/127\.0\.0\.1\/\*"\s*\]/);
-  for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js', 'popup.html', 'popup.js', 'verdict.js']) assert.ok(zip.includes(f));
+  for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js', 'popup.html', 'popup.js', 'verdict.js', 'jam.js', 'apple-driver.js', 'sync-driver.js']) assert.ok(zip.includes(f));
+});
+test('connexion de l’extension : jamais avec le cookie du site, ni depuis une page', async () => {
+  const cookie = await newCookie(); const code = await newRoom(cookie); const owner = await join(cookie, code);
+  const ext = (origin, protocol, path = '/ws-extension') => new Promise((resolve) => {
+    const ws = new WebSocket(BASE.replace('http', 'ws') + path, protocol, { headers: { cookie, origin } });
+    ws.msgs = []; ws.on('message', (d) => ws.msgs.push(JSON.parse(d))); ws.on('open', () => resolve(ws)); ws.on('error', () => resolve(null));
+  });
+  const ID = `chrome-extension://${'a'.repeat(32)}`; const KEY = `jam.${'k'.repeat(32)}`;
+  for (const [o, p, path] of [['https://pirate.example', KEY], [BASE, KEY], [ID, 'jam.court'], [ID, []], [ID, KEY, '/ws']]) assert.equal(await ext(o, p, path), null, `${o} ${p} ${path}`);
+  const hello = async (ws) => { ws.send(JSON.stringify({ type: 'hello', code, name: 'Ext' })); await wait(80); return ws.msgs.find((m) => m.type === 'welcome').id; };
+  const a = await ext(ID, KEY); const id = await hello(a);
+  assert.notEqual(id, owner.msgs.find((m) => m.type === 'welcome').id, 'pas la session du site');
+  a.close(); await wait(50);
+  const b = await ext(ID, KEY); assert.equal(await hello(b), id, 'retrouve sa place');
+  b.close(); owner.close();
+});
+test('relier Spotify à l’extension : jeton à usage unique, réservé à la page de la personne', async () => {
+  const [host, lina] = [await newCookie(), await newCookie()]; const code = await newRoom(host);
+  const post = (cookie, site = 'same-origin') => fetch(`${BASE}/api/extension-link`, { method: 'POST', headers: { cookie, 'sec-fetch-site': site } });
+  assert.equal((await post(lina)).status, 403, 'pas connectée');
+  await login(lina); assert.equal((await post(lina, 'cross-site')).status, 403, 'autre site');
+  const { token } = await (await post(lina)).json();
+  const site = await join(host, code); site.send(JSON.stringify({ type: 'claim', token })); await wait(80);
+  assert.equal(await connected(host), false, 'réservé à l’extension');
+  const ext = async (k) => { const ws = new WebSocket(`${BASE.replace('http', 'ws')}/ws-extension`, `jam.${k.repeat(32)}`, { headers: { origin: `chrome-extension://${'a'.repeat(32)}` } }); ws.msgs = []; ws.on('message', (d) => ws.msgs.push(JSON.parse(d))); await new Promise((r) => ws.on('open', r)); ws.send(JSON.stringify({ type: 'hello', code, name: k })); await wait(80); return ws; };
+  const a = await ext('m'); const b = await ext('n');
+  a.send(JSON.stringify({ type: 'claim', token: 'faux' })); await wait(80); assert.ok(!a.msgs.some((m) => m.type === 'claimed'));
+  a.send(JSON.stringify({ type: 'claim', token })); await wait(200); assert.ok(a.msgs.some((m) => m.type === 'claimed'));
+  assert.equal(await connected(lina), false, 'le site ne garde pas l’autorisation');
+  b.send(JSON.stringify({ type: 'claim', token })); await wait(80); assert.ok(!b.msgs.some((m) => m.type === 'claimed'), 'une seule fois');
+  const members = site.msgs.filter((m) => m.type === 'state').at(-1).members;
+  assert.equal(members.find((m) => m.name === 'm').service, 'spotify'); assert.equal(members.find((m) => m.name === 'n').service, null);
+  assert.ok(!/SECRET/.test(JSON.stringify([a.msgs, b.msgs, site.msgs])));
+  for (const ws of [a, b, site]) ws.close();
 });
 test('la bibliothèque Spotify n’est visible que par son propriétaire', async () => {
   const [lina, autre] = [await newCookie(), await newCookie()]; const code = await newRoom(lina);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SyncDriver, SyncError } from '../lib/sync-driver.js';
+import { SyncDriver, SyncError } from '../extension/sync-driver.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 

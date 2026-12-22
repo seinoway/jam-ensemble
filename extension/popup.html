@@ -2,30 +2,78 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Jam, vérifier Apple Music</title>
+<title>Jam</title>
 <style>
-  :root { color-scheme: light dark; --bg: #F8FAFE; --ink: #10183A; --soft: #4E5A85; --line: #C4D1E8; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #151C3A; --ink: #EAF0FF; --soft: #A3AED6; --line: #2E3A70; } }
+  :root { color-scheme: light dark; --bg: #F8FAFE; --ink: #10183A; --soft: #4E5A85; --line: #C4D1E8; --bad: #B3260F; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #151C3A; --ink: #EAF0FF; --soft: #A3AED6; --line: #2E3A70; --bad: #FF9C8A; } }
   body { width: 320px; margin: 0; padding: 18px; box-sizing: border-box; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
-  h1 { margin: 0 0 8px; font-size: 17px; line-height: 1.25; text-wrap: balance; }
+  [hidden] { display: none !important; }
+  h1, h2 { margin: 0 0 8px; font-size: 17px; line-height: 1.25; text-wrap: balance; }
+  h2 { font-size: 15px; }
   p { margin: 0 0 14px; }
-  #details { font-size: 12.5px; color: var(--soft); border-top: 1.5px solid var(--line); padding-top: 12px; overflow-wrap: anywhere; user-select: text; }
+  label { display: block; font-weight: 600; margin-bottom: 12px; }
+  fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border: 0; margin: 0 0 12px; padding: 0; }
+  legend { font-weight: 600; margin-bottom: 4px; padding: 0; }
+  fieldset label { display: grid; place-items: center; min-height: 40px; margin: 0; border: 1.5px solid var(--soft); border-radius: 12px; cursor: pointer; }
+  fieldset label:has(:checked) { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+  fieldset label:has(:focus-visible) { outline: 3px solid #C9321B; outline-offset: 2px; }
+  fieldset input { position: absolute; opacity: 0; pointer-events: none; }
+  input:not([type=radio]) { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; min-height: 40px; padding: 0 12px; font: inherit; font-weight: 400; color: inherit; background: transparent; border: 1.5px solid var(--soft); border-radius: 12px; }
+  .bad { color: var(--bad); }
+  .soft, #details { font-size: 12.5px; color: var(--soft); overflow-wrap: anywhere; }
+  .soft { margin: 14px 0 0; }
+  #details { user-select: text; }
+  #track { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+  #track img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; flex: none; }
+  #track div { min-width: 0; overflow-wrap: anywhere; }
+  #track strong { display: block; line-height: 1.25; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   button { font: inherit; font-weight: 650; min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1.5px solid var(--ink); background: transparent; color: inherit; cursor: pointer; }
+  button.main { background: var(--ink); color: var(--bg); }
   button:disabled { opacity: .4; }
+  details { border-top: 1.5px solid var(--line); margin-top: 16px; padding-top: 12px; }
+  summary { cursor: pointer; font-size: 13.5px; color: var(--soft); }
+  details[open] summary { margin-bottom: 12px; }
   :focus-visible { outline: 3px solid #C9321B; outline-offset: 2px; }
 </style>
 </head>
 <body>
-<div role="status">
-  <h1 id="title">Vérification…</h1>
-  <p id="text">On demande à Apple si ton compte autorise les titres explicites.</p>
-</div>
-<p id="details" hidden></p>
-<div class="row">
-  <button id="again" disabled>Revérifier</button>
-  <button id="copy" hidden>Copier les détails</button>
-</div>
+<form id="join" hidden>
+  <h1>Rejoindre un jam</h1>
+  <p id="join-error" class="bad" role="alert" hidden></p>
+  <label>Code ou lien du jam <input id="invite" autocomplete="off" spellcheck="false" required></label>
+  <fieldset>
+    <legend>Tu écoutes sur</legend>
+    <label><input type="radio" name="service" value="spotify">Spotify</label>
+    <label><input type="radio" name="service" value="apple" checked>Apple Music</label>
+  </fieldset>
+  <label>Ton prénom <input id="name" maxlength="24" autocomplete="given-name"></label>
+  <button id="go" class="main">Rejoindre</button>
+</form>
+
+<section id="jam" hidden>
+  <h1 id="heading"></h1>
+  <div id="track"><img id="artwork" alt="" hidden><div><strong id="song"></strong><span id="artist"></span></div></div>
+  <p id="status" role="status"></p>
+  <div class="row">
+    <button id="fix" class="main" hidden></button>
+    <button id="leave">Quitter</button>
+  </div>
+  <p id="hint" class="soft"></p>
+</section>
+
+<details id="explicit">
+  <summary>Un titre explicite est bloqué ?</summary>
+  <div role="status">
+    <h2 id="title">Vérification…</h2>
+    <p id="text">On demande à Apple si ton compte autorise les titres explicites.</p>
+  </div>
+  <p id="details" hidden></p>
+  <div class="row">
+    <button id="again" disabled>Revérifier</button>
+    <button id="copy" hidden>Copier les détails</button>
+  </div>
+</details>
 <script type="module" src="popup.js"></script>
 </body>
 </html>
