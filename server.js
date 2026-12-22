@@ -187,7 +187,7 @@ function appleRemote(room, preferred) {
 function memberView(m, recipient) {
   const self = m === recipient;
   return {
-    id: m.id, name: m.name, service: m.service, online: m.sockets.size > 0,
+    id: m.id, name: m.name, service: m.service, free: m.free, online: m.sockets.size > 0,
     status: m.status, message: self ? m.message : null, driftMs: m.driftMs, offsetMs: m.offsetMs,
     device: self ? m.backend?.devices.find((d) => d.id === m.backend.deviceId)?.name ?? null : null,
   };
@@ -242,20 +242,23 @@ function setStatus(room, m, { status, message = null, driftMs = null }) {
   broadcastSoon(room);
 }
 
-async function setService(room, m, service) {
-  if (m.service === service && (service !== 'spotify' || m.driver)) return;
+// `free` : Spotify sans Premium. Le son sort du lecteur officiel affiché dans la page
+// de la personne ; le serveur ne pilote rien et n'a pas besoin de son compte.
+async function setService(room, m, service, free = false) {
+  if (m.service === service && m.free === free && (service !== 'spotify' || free || m.driver)) return;
   const old = m.driver;
   m.driver = m.backend = null;
-  m.appleSocket = null;
+  m.appleSocket = m.freeSocket = null;
   m.service = service;
+  m.free = free;
   setStatus(room, m, { status: 'idle' });
   await old?.stop();
   // Parti ou exclu entre-temps : ne pas laisser un lecteur tourner dans son dos.
-  if (m.service !== service || room.members.get(m.id) !== m) return;
-  if (service === 'spotify' && !m.session.spotify) return;
-  if (service === 'spotify') {
+  if (m.service !== service || m.free !== free || room.members.get(m.id) !== m) return;
+  if (service === 'spotify' && !free) {
+    if (!m.session.spotify) return;
     m.backend = new SpotifyBackend(m.session.spotify);
-    m.driver = new SyncDriver({ service: 'spotify', backend: m.backend, onStatus: (s) => m.service === 'spotify' && setStatus(room, m, s) });
+    m.driver = new SyncDriver({ service: 'spotify', backend: m.backend, onStatus: (s) => m.service === 'spotify' && !m.free && setStatus(room, m, s) });
     m.driver.setOffset(m.offsetMs);
     m.driver.setTarget(room.playback.target());
   }
@@ -353,9 +356,9 @@ setInterval(() => {
       if (m.sockets.size) { room.touched = now; continue; }
       // Un ami Spotify peut fermer la page et verrouiller son téléphone : la
       // musique continue, donc il reste membre tant qu'il écoute vraiment.
-      const listening = m.service === 'spotify' && !m.driver?.detached && room.playback.playing;
+      const listening = m.service === 'spotify' && !m.free && !m.driver?.detached && room.playback.playing;
       if (listening) m.leftAt = now;
-      else if (now - m.leftAt > (m.service === 'spotify' ? 15 * 60e3 : MEMBER_GRACE_MS)) dropMember(room, m);
+      else if (now - m.leftAt > (m.service === 'spotify' && !m.free ? 15 * 60e3 : MEMBER_GRACE_MS)) dropMember(room, m);
     }
     const idleLimit = room.members.size ? ROOM_IDLE_MS : 10 * 60e3;
     if (!room.playback.playing && now - room.touched > idleLimit) {
@@ -411,8 +414,18 @@ function protect(req, res) {
   res.setHeader('content-security-policy', [
     "default-src 'self'", `script-src 'self'${apple ? ' https://js-cdn.music.apple.com' : ''}`, 'worker-src blob:',
     `style-src 'self'${apple ? " 'unsafe-inline'" : ''}`, 'img-src https: data: \'self\'', `connect-src 'self' ws://${host} wss://${host}${from}`,
-    `media-src ${apple ? 'blob: https:' : "'none'"}`, `frame-src ${apple ? 'https://*.apple.com' : "'none'"}`,
+    `media-src ${apple ? 'blob: https:' : "'none'"}`, `frame-src 'self'${apple ? ' https://*.apple.com' : ''}`,
     "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join('; '));
+}
+
+// Page qui contient le lecteur officiel de Spotify (« Spotify gratuit »). Son script a besoin
+// d'« unsafe-eval » : on l'accorde ici seulement, et cette page ne peut rien envoyer ailleurs.
+function allowWidget(res) {
+  res.setHeader('x-frame-options', 'SAMEORIGIN');
+  res.setHeader('content-security-policy', [
+    "default-src 'none'", "script-src 'self' 'unsafe-eval' https://open.spotify.com/embed/iframe-api/ https://embed-cdn.spotifycdn.com/_next/static/",
+    "style-src 'self'", 'frame-src https://open.spotify.com/embed/', "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",
   ].join('; '));
 }
 
@@ -493,7 +506,8 @@ async function handle(req, res) {
       // Compte reconnecté en cours de jam : on relance le lecteur avec les nouveaux jetons.
       for (const room of rooms.values()) {
         const m = room.members.get(s.id);
-        if (m?.service === 'spotify') { await setService(room, m, null); await setService(room, m, 'spotify'); }
+        if (m?.free) searchAgain(room, 'spotify'); // le compte ne sert qu'à trouver les titres
+        else if (m?.service === 'spotify') { await setService(room, m, null); await setService(room, m, 'spotify'); }
       }
       return back();
     } catch (e) {
@@ -503,6 +517,7 @@ async function handle(req, res) {
 
   if (path === '/' || /^\/j\/[A-Za-z0-9-]{1,14}$/.test(path)) return file(res, join(ROOT, 'public/index.html'));
   if (path === '/aide-spotify' || path === '/extension-spotify') return file(res, join(ROOT, `public${path}.html`));
+  if (path === '/lecteur-spotify') { allowWidget(res); return file(res, join(ROOT, 'public/lecteur-spotify.html')); }
   if (path === '/jam-apple-music.zip') {
     const zip = await extensionZip(join(ROOT, 'extension'), base);
     res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="jam-apple-music.zip"', 'cache-control': 'no-cache' });
@@ -628,8 +643,8 @@ function connect(ws, session) {
     session.sockets--;
     if (!me) return;
     me.sockets.delete(ws);
-    if (me.appleSocket === ws) {
-      me.appleSocket = null;
+    if (me.appleSocket === ws || me.freeSocket === ws) {
+      me.appleSocket = me.freeSocket = null;
       setStatus(room, me, { status: 'idle' });
     }
     if (!me.sockets.size) me.leftAt = Date.now();
@@ -647,7 +662,7 @@ function connect(ws, session) {
     let m = found.members.get(session.id);
     if (!m) {
       if (found.members.size >= MAX_MEMBERS) throw new Error('Ce jam est complet.');
-      m = { id: session.id, session, service: null, sockets: new Set(), status: 'idle', message: null, driftMs: null, offsetMs: 0, driver: null, backend: null, appleSocket: null, lookups: new Map(), allowLend: limiter(60, 2) };
+      m = { id: session.id, session, service: null, free: false, sockets: new Set(), status: 'idle', message: null, driftMs: null, offsetMs: 0, driver: null, backend: null, appleSocket: null, freeSocket: null, lookups: new Map(), allowLend: limiter(60, 2) };
       found.members.set(m.id, m);
     }
     m.name = String(msg.name ?? '').trim().slice(0, 24) || m.name || session.spotify?.name || 'Invité';
@@ -665,8 +680,9 @@ function connect(ws, session) {
     switch (msg.type) {
       case 'service': {
         const service = ['spotify', 'apple'].includes(msg.service) ? msg.service : null;
-        if (service === 'spotify' && !session.spotify) throw new Error('Connecte d’abord ton compte Spotify.');
-        await setService(room, me, service);
+        const free = service === 'spotify' && msg.free === true;
+        if (service === 'spotify' && !free && !session.spotify) throw new Error('Connecte d’abord ton compte Spotify.');
+        await setService(room, me, service, free);
         return broadcast(room);
       }
       // Côté Apple Music, un seul onglet joue : le dernier qui se déclare.
@@ -677,11 +693,17 @@ function connect(ws, session) {
         searchAgain(room, 'apple');
         return;
       }
+      case 'free-player': {
+        if (!me.free) return;
+        if (me.freeSocket && me.freeSocket !== ws) send(me.freeSocket, { type: 'free-elsewhere' });
+        me.freeSocket = ws;
+        return;
+      }
       case 'lookup-result':
         if (me.appleSocket === ws) me.lookups.get(msg.id)?.(msg.songs);
         return;
       case 'status': {
-        if (me.appleSocket !== ws) return;
+        if (me.appleSocket !== ws && me.freeSocket !== ws) return;
         return setStatus(room, me, {
           status: String(msg.status).slice(0, 20),
           message: msg.message ? String(msg.message).slice(0, 200) : null,

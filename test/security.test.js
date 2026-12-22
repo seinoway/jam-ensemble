@@ -120,8 +120,24 @@ test('en-têtes de protection présents', async () => {
   const h = (await get('/')).headers;
   assert.match(h.get('content-security-policy') ?? '', /script-src 'self'/);
   assert.match(h.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
+  assert.ok(!/unsafe-eval|spotify/.test(h.get('content-security-policy')), 'droits du lecteur Spotify limités à sa page');
   assert.equal(h.get('x-content-type-options'), 'nosniff');
   assert.match((await get('/api/config')).headers.get('set-cookie'), /HttpOnly; SameSite=Lax/);
+});
+test('page du lecteur Spotify : isolée, et affichable seulement par notre site', async () => {
+  const csp = (await get('/lecteur-spotify')).headers.get('content-security-policy');
+  assert.match(csp, /default-src 'none'/); assert.match(csp, /frame-ancestors 'self'/); assert.ok(!/connect-src/.test(csp));
+});
+test('Spotify gratuit : sans compte, et seul l’onglet déclaré donne son état', async () => {
+  const cookie = await newCookie(); const code = await newRoom(cookie); const ws = await join(cookie, code);
+  const mine = () => ws.msgs.filter((m) => m.type === 'state').at(-1).members[0];
+  ws.send(JSON.stringify({ type: 'service', service: 'spotify', free: true })); ws.send(JSON.stringify({ type: 'status', status: 'ok' })); await wait(300);
+  assert.equal(mine().free, true); assert.equal(mine().status, 'idle');
+  ws.send(JSON.stringify({ type: 'free-player' })); ws.send(JSON.stringify({ type: 'status', status: 'ad' })); await wait(300);
+  assert.equal(mine().status, 'ad');
+  ws.send(JSON.stringify({ type: 'service', service: 'spotify' })); await wait(300);
+  assert.equal(mine().free, true, 'le mode Premium exige un compte connecté');
+  ws.close();
 });
 test('messages absurdes : le serveur tient', async () => {
   const cookie = await newCookie(); const code = await newRoom(cookie); const ws = await join(cookie, code);

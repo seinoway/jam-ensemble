@@ -61,6 +61,8 @@ input[type=range] { width: 100%; min-height: 28px; margin: 0; accent-color: var(
 .brand { margin-right: auto; font-size: 1.4rem; font-weight: 800; letter-spacing: -.02em; }
 .setup { display: grid; gap: 14px; background: var(--sun); }
 .services { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.services button { padding-inline: 8px; }
+.services button:first-child { grid-column: 1 / -1; }
 .help { display: grid; gap: 12px; }
 .help ol { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
 .help code { background: rgb(255 255 255 / .65); padding: 2px 6px; border-radius: 6px; overflow-wrap: anywhere; }
@@ -68,6 +70,11 @@ input[type=range] { width: 100%; min-height: 28px; margin: 0; accent-color: var(
 .help a { font-weight: 650; color: inherit; }
 .home .help { background: var(--sun); border-radius: 14px; padding: 16px; }
 .alert { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.free { display: grid; gap: 12px; }
+#free-box { min-height: 152px; }
+#free-box iframe, .widget iframe { display: block; width: 100%; height: 152px; border: 0; }
+body.widget { min-height: 0; }
+html:has(> .widget), body.widget { background: transparent; }
 .options button { justify-self: start; }
 .options[open] summary { margin-bottom: 8px; }
 
@@ -141,7 +148,7 @@ summary { cursor: pointer; min-height: 44px; align-content: center; font-weight:
 
 @media (min-width: 860px) {
   .room { grid-template-columns: 1.15fr 1fr; align-items: start; padding: 20px 24px 60px; gap: 18px; }
-  .bar, .setup { grid-column: 1 / -1; }
+  .bar, .setup, .free { grid-column: 1 / -1; }
   .theme { top: 22px; right: 16px; }
   .art { width: 128px; height: 128px; }
   .now { padding: 26px; }

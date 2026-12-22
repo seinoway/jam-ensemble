@@ -7,7 +7,8 @@
 //   start(track, positionMs)   lance la lecture à cette position
 //   pause(), seek(positionMs)
 //   read() -> { active, playing, buffering, sameTrack, positionMs, at, precisionMs }
-//             où `at` est l'heure (horloge commune) de la mesure
+//             où `at` est l'heure (horloge commune) de la mesure, ou bien
+//             { held: 'ad' } quand le service passe autre chose et qu'il faut patienter
 
 export class SyncError extends Error {
   constructor(code, message) {
@@ -149,6 +150,7 @@ export class SyncDriver {
     const o = this.#opts;
     let confirmed = false;
     let misses = 0;
+    let held = null;
     let lastCommand = 'start';
     let wait = o.settleMs;
     this.#corrections = 0;
@@ -159,6 +161,24 @@ export class SyncDriver {
       const r = await this.#backend.read();
       if (!live()) return;
 
+      // Pub en cours : on n'y touche pas, et on se recale dès qu'elle est finie.
+      if (r.held) {
+        if (r.held !== held) this.#onStatus({ status: r.held });
+        held = r.held;
+        wait = 700;
+        continue;
+      }
+      if (held && !r.buffering) {
+        held = lastCommand = null;
+        this.#corrections = 0;
+        if (!r.playing) {
+          confirmed = false;
+          await this.#send(live, () => this.#backend.start(t.track, this.#aim(t, this.startLatency)));
+          wait = o.settleMs;
+          continue;
+        }
+      }
+
       const expected = r.at - t.startedAt + this.offsetMs;
       // Sur les dernières secondes le lecteur peut déjà s'être arrêté : normal.
       if (expected > t.track.durationMs - END_ZONE_MS) { wait = o.pollMs; continue; }
@@ -168,7 +188,7 @@ export class SyncDriver {
       if (!r.active || !r.playing || !r.sameTrack) {
         misses++;
         if (!confirmed) {
-          if (misses >= 4) throw new SyncError('error', 'La lecture n’a pas démarré.');
+          if (misses >= 4) throw o.refused ?? new SyncError('error', 'La lecture n’a pas démarré.');
           wait = 1000;
           continue;
         }

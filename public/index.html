@@ -23,7 +23,8 @@
     <h2 id="home-title">Crée un jam. Tu écoutes sur :</h2>
     <div class="services">
       <button class="primary" id="home-apple">Apple Music</button>
-      <button class="primary" id="home-spotify">Spotify</button>
+      <button class="primary" id="home-spotify">Spotify Premium</button>
+      <button class="primary" id="home-free">Spotify gratuit</button>
     </div>
     <label><span>Ton prénom <small>(facultatif)</small></span>
       <input id="name" maxlength="24" autocomplete="given-name">
@@ -52,7 +53,8 @@
     <h2 id="setup-title">Tu écoutes sur :</h2>
     <div class="services" id="setup-services">
       <button id="use-apple">Apple Music</button>
-      <button id="use-spotify">Spotify</button>
+      <button id="use-spotify">Spotify Premium</button>
+      <button id="use-free">Spotify gratuit</button>
     </div>
     <div id="setup-help" class="help" hidden></div>
   </section>
@@ -63,6 +65,12 @@
       <button id="add-current" hidden>Ajouter ce titre au jam</button>
       <button id="fix" class="primary" hidden></button>
     </div>
+  </section>
+
+  <section class="card free" id="free" aria-labelledby="free-title" hidden>
+    <h2 id="free-title">Ton lecteur Spotify</h2>
+    <div id="free-box"></div>
+    <p class="note">Le son sort d’ici : garde cette page ouverte. Après une pub, tu es remis avec le groupe.</p>
   </section>
 
   <section class="card now" aria-labelledby="track-title">

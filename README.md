@@ -6,7 +6,8 @@
 
 | Qui | Ce qu'il faut |
 |---|---|
-| Amis Spotify | Spotify **Premium** (téléphone ou ordinateur) |
+| Amis Spotify Premium | Téléphone ou ordinateur |
+| Amis Spotify gratuit | Un **ordinateur**, de préférence avec Chrome, connecté sur open.spotify.com |
 | Toi, Apple Music | Un abonnement, et un **ordinateur** avec Chrome, Edge ou Brave |
 
 ## Installation (une seule fois)
@@ -32,7 +33,9 @@ Sur ton ordinateur, ouvre le site et clique **Apple Music** : l'installation est
 2. Clique **Inviter** et envoie le lien. Tes amis touchent **Spotify** et acceptent.
 3. Ajoutez des titres : par recherche, par lien, ou depuis **Récents**, **Mes titres**, **Playlists** et **En cours** (le titre lancé dans ton app). Dans **Playlists**, **Tout ajouter** met la playlist entière à la suite (200 titres au plus) ; un titre ajouté à la main passe avant elle. La recherche propose aussi des albums : ouvre-les pour choisir des titres, ou **Tout ajouter**. Pour changer l'ordre de la file : glisser un titre par ses points, à gauche, ou utiliser les flèches. Si Spotify n'est pas détecté, il suffit de l'ouvrir et d'y lancer un titre.
 
-Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouverts (le jam et Apple Music).
+**Spotify gratuit :** le son sort du lecteur officiel de Spotify, affiché dans la page du jam, qui doit rester ouverte. Les pubs passent en entier, sans arrêter les autres ; la personne est ensuite remise au bon endroit. Pour retrouver les titres, il faut qu'au moins une personne du jam ait connecté un compte Spotify.
+
+Tes amis Premium peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouverts (le jam et Apple Music).
 
 **Juste écouter, avec l'extension :** pas besoin de garder le site ouvert. Clique sur l'icône Jam du navigateur, colle le code ou le lien du jam, choisis ton service, puis **Rejoindre**. Avec Apple Music, seul son onglet doit rester ouvert. Avec Spotify, connecte ton compte dans l'onglet qui s'ouvre : le son sort ensuite de ton app Spotify. Pour ajouter des titres, passe par le site.
 
@@ -43,6 +46,7 @@ Tes amis peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouver
 | Son bloqué | Appuie une fois sur lecture dans l'onglet Apple Music, puis « Activer le son » |
 | Doit ouvrir Spotify | Ouvrir l'app Spotify et lancer un titre une seconde ; l'app réessaie seule |
 | « Contenu faisant l'objet d'une restriction » | Cliquer sur l'icône Jam du navigateur, puis « Un titre explicite est bloqué ? » : l'extension demande à Apple la cause exacte. Le réglage du site (music.apple.com, **Réglages** > **Contrôle parental**) est distinct de celui de l'app |
+| Extrait seulement (Spotify gratuit) | Se connecter sur open.spotify.com dans le même navigateur, puis revenir. Sinon, essayer avec Chrome |
 | Non autorisé | Ajouter le compte dans **User Management** (voir le guide `/aide-spotify`) |
 | `INVALID_CLIENT: Invalid redirect URI` | L'adresse de retour ne correspond pas exactement |
 | Introuvable sur… | Le titre n'existe pas sur ce service : il est muet pour les personnes concernées |

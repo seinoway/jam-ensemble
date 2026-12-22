@@ -1,5 +1,6 @@
 import { appleCommand } from './apple-command.js';
 import { appleAlbums, appleLibrary, extensionTooOld, fullAppleSong, serverLibrary, shortAppleSong } from './library.js';
+import { createFreeDriver } from './spotify-free.js';
 import { createAppleDriver, extensionCommand, hasExtension, loadMusicKit } from './apple.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +32,8 @@ let state = null;
 let retry = 0;
 let left = false;
 let apple = null; // moteur de lecture Apple Music, s'il tourne dans cet onglet
+let free = null; // lecteur officiel de Spotify affiché dans cet onglet (compte gratuit)
+const engine = () => apple ?? free;
 let viaExtension = false;
 let choosing = false; // l'utilisateur a demandé à changer de service
 let dragging = false;
@@ -92,7 +95,7 @@ function onMessage(m) {
   if (m.type === 'clock') return onClock(m);
   if (m.type === 'state') {
     if (m.code !== code) { code = m.code; tab.set({ ...tab.get(), code }); history.replaceState(null, '', `/j/${code}`); }
-    state = { ...m, queue: m.queue ?? state?.queue ?? [] }; render(); apple?.setTarget(m.target); return;
+    state = { ...m, queue: m.queue ?? state?.queue ?? [] }; render(); engine()?.setTarget(m.target); return;
   }
   if (m.type === 'welcome') return onWelcome(m);
   if (m.type === 'error') { listReply?.(null); return toast(m.message); }
@@ -108,8 +111,13 @@ function onMessage(m) {
   }
   if (m.type === 'devices') return showDevices(m);
   if (m.type === 'apple-elsewhere') {
-    stopApple();
+    stopLocal();
     return toast('Apple Music joue maintenant depuis un autre onglet.');
+  }
+  if (m.type === 'free-elsewhere') {
+    stopLocal();
+    render();
+    return toast('Spotify joue maintenant depuis un autre onglet.');
   }
   if (m.type === 'gone') return exitRoom('Ce jam n’existe pas ou plus. Demande un nouveau lien.');
   if (m.type === 'kicked') return exitRoom('Le créateur du jam t’en a retiré.');
@@ -119,11 +127,14 @@ function onMessage(m) {
 function onWelcome(m) {
   myId = m.id;
   // Retour de la connexion Spotify, confirmé par le serveur (jamais par l'adresse).
+  if (config.flash?.spotify === code && tab.get().service === 'free') config.flash = null; // le compte ne sert qu'aux recherches
   if (config.flash?.spotify === code) { config.flash = null; pending = null; send({ type: 'service', service: 'spotify' }); return; }
   const wanted = pending;
   pending = null;
   if (wanted === 'spotify') return useSpotify();
+  if (wanted === 'free' && !free) return useFree();
   if (wanted === 'apple' && !apple) return useApple();
+  if (free) return claimFree();
   if (m.service === 'apple' && apple) {
     // Reconnexion : ce lecteur reprend la main.
     send({ type: 'service', service: 'apple' });
@@ -159,7 +170,7 @@ function spotifyHelp(box) {
 
 function useSpotify() {
   if (!config.spotifyReady) return spotifyHelp('setup-help');
-  stopApple();
+  stopLocal();
   choosing = false;
   help('setup-help');
   tab.set({ code, service: 'spotify' });
@@ -209,12 +220,48 @@ document.addEventListener('visibilitychange', () => {
   if (waitingForExtension && !document.hidden) location.reload();
 });
 
+// Compte Spotify gratuit : le son sort du lecteur officiel, dans cette page. L'appel
+// vient d'un clic, sans quoi le navigateur refuserait de lancer le son.
+function useFree() {
+  if (matchMedia('(pointer: coarse) and (hover: none)').matches) {
+    return help('setup-help',
+      el('p', { textContent: 'Spotify gratuit marche seulement sur ordinateur, de préférence avec Chrome. Ouvre ce jam là-bas :' }),
+      copyButton('Copier le lien', `${location.origin}/j/${code}`, 'Lien copié.'));
+  }
+  stopLocal();
+  choosing = false;
+  waitingForExtension = false;
+  help('setup-help');
+  tab.set({ code, service: 'free' });
+  viaExtension = false;
+  $('free').hidden = false;
+  free = createFreeDriver({
+    box: $('free-box'),
+    clockOffset: () => clock.offset,
+    onStatus: (s) => { lastStatus = { type: 'status', ...s }; send(lastStatus); },
+  });
+  free.setOffset(me()?.offsetMs ?? 0);
+  claimFree();
+  if (state) free.setTarget(state.target);
+}
+function claimFree() {
+  send({ type: 'service', service: 'spotify', free: true });
+  send({ type: 'free-player' });
+  if (lastStatus) send(lastStatus);
+}
+// Connecté à Spotify dans un autre onglet : le lecteur doit être rechargé pour le savoir.
+let freeLogin = false;
+document.addEventListener('visibilitychange', () => {
+  if (freeLogin && !document.hidden) { freeLogin = false; useFree(); }
+});
+
+$('use-free').onclick = useFree;
 $('use-spotify').onclick = useSpotify;
 $('use-apple').onclick = useApple;
 
 let lastStatus = null;
 function startApple(ext) {
-  stopApple();
+  stopLocal();
   viaExtension = ext;
   choosing = false;
   waitingForExtension = false;
@@ -229,9 +276,10 @@ function startApple(ext) {
   apple.setOffset(me()?.offsetMs ?? 0);
   if (state) apple.setTarget(state.target);
 }
-function stopApple() {
-  apple?.stop();
-  apple = null;
+function stopLocal() {
+  engine()?.stop();
+  apple = free = null;
+  $('free').hidden = true;
   lastStatus = null;
 }
 
@@ -243,22 +291,31 @@ const ALERTS = {
   unavailable: 'Ce titre n’existe pas sur ton service. On te reprend au prochain.',
   detached: 'Tu as mis pause ou changé de titre de ton côté.',
   'no-device': 'Ouvre Spotify et lance n’importe quel titre : le jam prend le relais.',
+  premium: 'Ton compte Spotify est gratuit. Tu peux écouter avec le lecteur de cette page.',
+  ad: 'Pub Spotify en cours. On te remet avec le groupe juste après.',
+  preview: 'Spotify ne joue ici qu’un extrait. Connecte-toi à ton compte dans ce navigateur, puis reviens. Si ça continue, essaie avec Chrome.',
 };
 // L'extension, à partir de la 1.4.0, demande à Apple la cause exacte.
 const RESTRICTED = 'Le site d’Apple Music bloque les titres explicites, même si ton app les accepte. Pour savoir pourquoi, clique sur l’icône Jam dans la barre de ton navigateur (menu Extensions, la pièce de puzzle).';
 // Une extension d'avant la 1.3.1 ne sait pas reconnaître ce blocage : on le propose.
+const noAccount = (m) => m.free && m.status === 'unavailable' && !state.target.track?.missing?.includes('spotify');
 const alertFor = (m) => (m.status === 'restricted' ? RESTRICTED
+  : noAccount(m) ? 'Pour retrouver ce titre sur Spotify, une personne du jam doit connecter son compte Spotify. Un compte gratuit suffit.'
   : m.status === 'error' && m.service === 'apple' && state.target.track?.explicit ? `La lecture n’a pas démarré. Si Apple Music parle de restriction : ${RESTRICTED}`
     : ALERTS[m.status] ?? m.message ?? '');
 const CALM = ['ok', 'idle', 'paused', 'starting', 'busy', 'not-ready'];
 const PEOPLE = {
   idle: 'prêt', paused: 'en pause', starting: 'arrive…', busy: 'arrive…', 'not-ready': 'arrive…', unavailable: 'titre absent', detached: 'en pause de son côté',
-  'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', restricted: 'titre explicite bloqué', premium: 'sans Premium',
+  'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', restricted: 'titre explicite bloqué', premium: 'sans Premium', ad: 'en pub', preview: 'extrait seulement',
 };
 const statusOf = (m) => (!m.service ? 'choisit son service'
   : m.status === 'ok' ? (Math.abs(m.driftMs) < 1000 ? 'en rythme' : 'se recale…') : PEOPLE[m.status] ?? 'a un souci');
 
 function fixFor(m) {
+  if (m.free && !free) return ['Écouter ici', useFree];
+  if (noAccount(m)) return config.spotifyReady && !config.spotifyConnected ? ['Connecter mon compte', () => { location.href = `/auth/spotify/login?room=${code}`; }] : null;
+  if (m.status === 'premium') return ['Écouter ici', useFree];
+  if (m.status === 'preview') return ['Se connecter à Spotify', () => { freeLogin = true; window.open('https://open.spotify.com', '_blank', 'noopener'); }];
   if (m.status === 'detached') return ['Rejoindre le groupe', rejoin];
   if (m.status === 'auth') return ['Reconnecter Spotify', () => { location.href = `/auth/spotify/login?room=${code}`; }];
   if (m.status === 'no-device') return ['Ouvrir Spotify', () => window.open(state.target.track?.spotify?.url ?? 'https://open.spotify.com', '_blank', 'noopener')];
@@ -269,7 +326,7 @@ function fixFor(m) {
   if (m.service === 'apple' && !apple) return ['Écouter ici', useApple];
   return null;
 }
-function rejoin() { apple ? apple.rejoin() : send({ type: 'rejoin' }); }
+function rejoin() { engine() ? engine().rejoin() : send({ type: 'rejoin' }); }
 
 let devicesFor = null;
 function renderMe(m) {
@@ -277,7 +334,7 @@ function renderMe(m) {
   $('shelves').hidden = !m?.service || (m.service === 'apple' && !apple);
   // Changement de service : les albums et playlists affichés ne s'ouvriraient plus.
   if (listedFor && m?.service && m.service !== listedFor) { found = null; searchRun++; openShelf(null); $('q').value = ''; }
-  const silent = m?.service === 'apple' && !apple;
+  const silent = (m?.service === 'apple' && !apple) || (m?.free && !free);
   $('alert').hidden = !m?.service || choosing || (CALM.includes(m.status) && !silent);
   if (!m?.service) { devicesFor = null; return; }
   $('alert-text').textContent = silent ? 'Le son n’est pas lancé dans cet onglet.' : alertFor(m);
@@ -286,8 +343,8 @@ function renderMe(m) {
   $('add-current').hidden = m.status !== 'detached' || silent;
   if (fix) { $('fix').textContent = fix[0]; $('fix').onclick = fix[1]; }
   if (document.activeElement !== $('offset')) showOffset(m.offsetMs);
-  $('device-row').hidden = m.service !== 'spotify' || $('device').options.length < 2;
-  const key = m.service === 'spotify' ? `${m.device}|${m.status === 'no-device'}` : null;
+  $('device-row').hidden = m.service !== 'spotify' || m.free || $('device').options.length < 2;
+  const key = m.service === 'spotify' && !m.free ? `${m.device}|${m.status === 'no-device'}` : null;
   if (key && key !== devicesFor) send({ type: 'devices' });
   devicesFor = key;
 }
@@ -304,7 +361,7 @@ function showOffset(ms) {
 $('offset').oninput = (e) => showOffset(Number(e.target.value));
 $('offset').onchange = (e) => {
   const ms = Number(e.target.value);
-  apple?.setOffset(ms);
+  engine()?.setOffset(ms);
   send({ type: 'offset', ms });
   e.target.blur();
 };
@@ -537,7 +594,7 @@ function exitRoom(message) {
   pending = null;
   choosing = false;
   config.spotifyConnected = false;
-  stopApple();
+  stopLocal();
   goHome(message);
 }
 $('leave').onclick = () => {
@@ -762,7 +819,7 @@ function enter(c, service = null) {
   code = c;
   left = false;
   pending = service;
-  if (service) look(service);
+  if (service) look(service === 'free' ? 'spotify' : service);
   else if (config.flash?.spotify === code) look('spotify');
   tab.set({ code, service });
   history.replaceState(null, '', `/j/${code}`);
@@ -790,6 +847,7 @@ async function begin(service) {
 }
 $('home-apple').onclick = () => begin('apple');
 $('home-spotify').onclick = () => begin('spotify');
+$('home-free').onclick = () => begin('free');
 $('join').onclick = () => {
   const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (c.length !== 10) return toast('Le code fait 10 caractères.');

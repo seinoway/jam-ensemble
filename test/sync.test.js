@@ -67,6 +67,20 @@ test('réessaie tout seul quand l’appareil apparaît', async () => {
   assert.equal(last().status, 'ok');
   await driver.stop();
 });
+test('pub : on attend sans rien commander, puis on se recale', async () => {
+  const { player, driver, last } = setup(20);
+  const t = target(); driver.setTarget(t); await wait(500);
+  const read = player.read.bind(player);
+  player.read = async () => ({ held: 'ad', at: Date.now() });
+  player.state = { ...player.state, pos: player.pos(), playing: false }; player.calls.length = 0;
+  await wait(1000);
+  assert.equal(last().status, 'ad'); assert.deepEqual(player.calls, []);
+  player.read = read; await wait(1300); // le titre attend, en pause : il est relancé
+  assert.equal(last().status, 'ok');
+  assert.ok(Math.abs(player.pos() - (Date.now() - t.startedAt)) < 100);
+  assert.equal(driver.detached, false);
+  await driver.stop();
+});
 test('même cible répétée : aucun redémarrage ; titre absent : silence', async () => {
   const { player, driver, last } = setup(20);
   const t = target(); driver.setTarget(t); await wait(500);
