@@ -58,3 +58,11 @@ test('extrait seulement (pas connecté), titre court, son refusé', async () => 
   say({ playingURI: 'spotify:track:C', duration: 40100, position: 900 });
   assert.equal((await backend.read()).held, undefined);
 });
+test('lecteur sans nouvelles depuis longtemps : rouvert', async () => {
+  const { backend, calls, say, pass } = setup();
+  await backend.prepare(track('A')); await backend.start(track('A'), 0);
+  say({ playingURI: 'spotify:track:A', duration: 200000, position: 4000 });
+  pass(61000); await assert.rejects(backend.read(), { code: 'stalled' });
+  await backend.prepare(track('A'));
+  assert.deepEqual(calls, ['create spotify:track:A', 'play', 'destroy', 'create spotify:track:A']);
+});
