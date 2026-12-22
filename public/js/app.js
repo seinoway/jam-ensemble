@@ -444,10 +444,21 @@ function grip(id) {
   return handle;
 }
 
+// Habillage propre à chaque service : chacun voit celui du service qu'il écoute.
+function look(service) {
+  const { dataset } = document.documentElement;
+  const wanted = service in SERVICE_NAMES ? service : undefined;
+  if (dataset.service === wanted) return;
+  if (wanted) dataset.service = wanted; else delete dataset.service;
+  try { wanted ? sessionStorage.setItem('jam-look', wanted) : sessionStorage.removeItem('jam-look'); } catch { /* navigation privée */ }
+  document.dispatchEvent(new Event('jam-look'));
+}
+
 let queueKey = '';
 function render() {
   const { target, queue, members } = state;
   const t = target.track;
+  if (me()?.service) look(me().service);
   $('room-code').textContent = `${code.slice(0, 5)}-${code.slice(5)}`;
   $('track-title').textContent = t?.title ?? 'Rien pour l’instant';
   $('track-artist').textContent = t?.artist ?? (members.length > 1 ? 'Ajoute un titre pour lancer le jam.' : 'Invite tes amis, puis ajoute un titre.');
@@ -654,6 +665,7 @@ async function loadConfig() {
 }
 
 function showHome() {
+  look(null);
   $('home-title').textContent = code ? 'Rejoins le jam. Tu écoutes sur :' : 'Crée un jam. Tu écoutes sur :';
   $('home-lede').textContent = code ? 'Tu es invité à écouter de la musique en direct avec tes amis.' : 'Un jam entre Spotify et Apple Music.';
   $('join-row').hidden = Boolean(code);
@@ -676,6 +688,8 @@ function enter(c, service = null) {
   code = c;
   left = false;
   pending = service;
+  if (service) look(service);
+  else if (config.flash?.spotify === code) look('spotify');
   tab.set({ code, service });
   history.replaceState(null, '', `/j/${code}`);
   $('home').hidden = true;
