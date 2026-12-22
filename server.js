@@ -8,7 +8,7 @@ import { MAX_LIST, Playback } from './lib/playback.js';
 import { SyncDriver } from './extension/sync-driver.js';
 import { SpotifyBackend, finishLogin, spotifyClientId, startLogin } from './lib/spotify.js';
 import { extensionZip } from './lib/extension-zip.js';
-import { checked, spotifyLibrary, appleKeysReady, appleToken, lookup, parseLink, resolve, searchApple, searchSpotify } from './lib/catalog.js';
+import { checked, spotifyLibrary, appleKeysReady, appleToken, itunesAlbum, itunesAlbums, lookup, parseLink, resolve, searchApple, searchSpotifyAll } from './lib/catalog.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -277,7 +277,7 @@ async function complete(room, t, session = added.get(t)?.session) {
   let learned = false;
   for (const s of servicesIn(room)) {
     if (t[s] || t.missing?.includes(s)) continue;
-    const account = s === 'spotify' ? spotifyAccount(room, by) : null;
+    const account = s === 'spotify' || (!t.isrc && t.spotify) ? spotifyAccount(room, by) : null;
     if (s === 'spotify' && !account) continue;
     let found = false;
     try {
@@ -459,6 +459,7 @@ async function handle(req, res) {
     });
   }
   if (path === '/api/search') return search(req, res, url);
+  if (path === '/api/albums') return albums(req, res, url);
   if (path === '/api/library') return library(req, res, url);
 
   if (path === '/auth/spotify/login') {
@@ -523,8 +524,26 @@ async function search(req, res, url) {
   try {
     const link = parseLink(q);
     if (link) return json(res, 200, { tracks: remember(room, [await lookup(link, account)].filter(Boolean)) });
-    const useSpotify = m.service === 'spotify' && s.spotify;
-    return json(res, 200, { tracks: remember(room, await (useSpotify ? searchSpotify(s.spotify, q) : searchApple(q, 12, appleRemote(room, s)))) });
+    if (m.service === 'spotify' && s.spotify) {
+      const found = await searchSpotifyAll(s.spotify, q);
+      remember(room, found.tracks);
+      return json(res, 200, found);
+    }
+    return json(res, 200, { tracks: remember(room, await searchApple(q, 12, appleRemote(room, s))) });
+  } catch (e) {
+    return json(res, 502, { error: e.message });
+  }
+}
+
+// Albums du catalogue public d'Apple, quand le navigateur de la personne ne sait pas les chercher.
+async function albums(req, res, url) {
+  const s = sessionFrom(req);
+  const room = s && findRoom(cleanCode(url.searchParams.get('room')), s);
+  if (!room?.members.get(s.id)) return json(res, 403, { error: 'Rejoins d’abord le jam.' });
+  if (!s.allowSearch()) return json(res, 429, { error: 'Doucement, réessaie dans quelques secondes.' });
+  const q = (url.searchParams.get('q') ?? '').trim().slice(0, 300);
+  try {
+    return json(res, 200, { albums: q && !parseLink(q) ? await itunesAlbums(q) : [] });
   } catch (e) {
     return json(res, 502, { error: e.message });
   }
@@ -535,11 +554,14 @@ async function library(req, res, url) {
   const s = sessionFrom(req);
   const room = s && findRoom(cleanCode(url.searchParams.get('room')), s);
   if (!room?.members.get(s.id)) return json(res, 403, { error: 'Rejoins d’abord le jam.' });
-  if (!s.spotify) return json(res, 403, { error: 'Connecte d’abord ton compte Spotify.', code: 'auth' });
+  const [kind, id] = [url.searchParams.get('kind'), url.searchParams.get('id') ?? ''];
+  // Un album Apple Music a un numéro ; il se lit sans compte.
+  const publicAlbum = kind === 'album' && /^\d{1,20}$/.test(id);
+  if (!publicAlbum && !s.spotify) return json(res, 403, { error: 'Connecte d’abord ton compte Spotify.', code: 'auth' });
   if (!s.allowSearch()) return json(res, 429, { error: 'Doucement, réessaie dans quelques secondes.' });
   const offset = Math.min(10000, Math.max(0, Number.parseInt(url.searchParams.get('offset'), 10) || 0));
   try {
-    const out = await spotifyLibrary(s.spotify, url.searchParams.get('kind'), url.searchParams.get('id') ?? '', offset);
+    const out = publicAlbum ? await itunesAlbum(id, offset) : await spotifyLibrary(s.spotify, kind, id, offset);
     if (out.tracks) remember(room, out.tracks);
     return json(res, 200, out);
   } catch (e) {

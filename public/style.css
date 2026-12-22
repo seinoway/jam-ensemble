@@ -107,6 +107,14 @@ input[type=range] { width: 100%; min-height: 28px; margin: 0; accent-color: var(
 #more, #back { justify-self: start; }
 #back { margin-left: -10px; }
 .tracks li.single { grid-template-columns: auto; justify-content: start; }
+.tracks li.head { grid-template-columns: 1fr auto; justify-content: stretch; min-height: 44px; padding: 0; border-top: 0; }
+.tracks li.list { cursor: pointer; }
+.tracks li.head h3, #list-name { margin: 0; font-size: 1rem; font-weight: 700; }
+.tracks li.head .quiet { margin-right: -10px; }
+.tracks li.album button.name { display: block; min-height: 0; padding: 0; margin: 0; background: none; border: 0; color: inherit; font-weight: 700; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.tracks li.album:hover button.name { text-decoration: underline; }
+.tracks li.album span { white-space: normal; }
+#list-name { flex: 1 0 100%; overflow-wrap: anywhere; }
 .tracks:empty { display: none; }
 summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 600; color: var(--soft); }
 
