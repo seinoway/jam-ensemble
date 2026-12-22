@@ -10,9 +10,9 @@ export function extensionTooOld() {
   return a < LIBRARY_VERSION[0] || (a === LIBRARY_VERSION[0] && b < LIBRARY_VERSION[1]);
 }
 
-// --- Spotify ---
+// --- Par le serveur : Spotify, et les albums du catalogue public d'Apple ---
 
-export async function spotifyLibrary(room, kind, id = '', offset = 0) {
+export async function serverLibrary(room, kind, id = '', offset = 0) {
   const res = await fetch(`/api/library?${new URLSearchParams({ room, kind, id, offset })}`);
   const body = await res.json();
   if (!res.ok) throw Object.assign(new Error(body.error), { code: body.code });
@@ -25,6 +25,7 @@ const picture = (a) => a?.url?.replace('{w}', '200').replace('{h}', '200').repla
 
 function appleSong(x) {
   const a = x?.attributes ?? {};
+  if (a.playParams?.kind === 'musicVideo') return null; // clip glissé dans un album
   const id = String(a.playParams?.catalogId ?? a.playParams?.id ?? x?.id ?? '');
   // Sans numéro de catalogue (fichier importé), personne d'autre ne peut l'écouter.
   if (!/^\d+$/.test(id) || !a.name || !a.durationInMillis) return null;
@@ -34,6 +35,16 @@ function appleSong(x) {
 function unique(tracks) {
   const seen = new Set();
   return tracks.filter((t) => t && !seen.has(t.song.id) && seen.add(t.song.id));
+}
+
+// Albums du catalogue, cherchés par ce navigateur. null : il ne sait pas le faire
+// (extension d'avant la 1.6, onglet fermé…).
+export async function appleAlbums(command, q) {
+  const r = await command('catalog', { albums: q });
+  if (!Array.isArray(r?.albums)) return null;
+  return r.albums.filter((x) => /^\d+$/.test(x.id) && x.attributes?.trackCount > 1).map(({ id, attributes: a }) => ({
+    id, name: a.name, artist: a.artistName, year: a.releaseDate?.slice(0, 4) ?? null, count: a.trackCount, artwork: picture(a.artwork),
+  }));
 }
 
 export async function appleLibrary(command, kind, id = '', offset = 0) {
@@ -53,6 +64,7 @@ export async function appleLibrary(command, kind, id = '', offset = 0) {
     songs: ['/v1/me/library/songs', { limit: PAGE, offset, sort: '-dateAdded' }],
     playlists: ['/v1/me/library/playlists', { limit: PAGE, offset }],
     playlist: [`/v1/me/library/playlists/${id}/tracks`, { limit: PAGE, offset }],
+    album: [`/v1/catalog/{{storefrontId}}/albums/${id}/tracks`, { limit: PAGE, offset }],
   }[kind];
   const { body } = await call('library', { path, params }).catch((e) => {
     if (!params.sort) throw e;
@@ -63,7 +75,9 @@ export async function appleLibrary(command, kind, id = '', offset = 0) {
   if (kind === 'playlists') {
     return { lists: items.map((x) => ({ id: x.id, name: x.attributes?.name ?? 'Playlist', artwork: picture(x.attributes?.artwork) })), next };
   }
-  return { tracks: unique(items.map(appleSong)), next };
+  // Album pas encore sorti en entier : les titres à venir n'ont pas de lecture possible.
+  const playable = kind === 'album' ? items.filter((x) => x.attributes?.playParams) : items;
+  return { tracks: unique(playable.map(appleSong)), next };
 }
 
 // Version courte d'un titre, pour envoyer une playlist sans dépasser la taille permise.

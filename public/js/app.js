@@ -1,5 +1,5 @@
 import { appleCommand } from './apple-command.js';
-import { appleLibrary, extensionTooOld, fullAppleSong, shortAppleSong, spotifyLibrary } from './library.js';
+import { appleAlbums, appleLibrary, extensionTooOld, fullAppleSong, serverLibrary, shortAppleSong } from './library.js';
 import { createAppleDriver, extensionCommand, hasExtension, loadMusicKit } from './apple.js';
 
 const $ = (id) => document.getElementById(id);
@@ -268,6 +268,8 @@ let devicesFor = null;
 function renderMe(m) {
   $('setup').hidden = Boolean(m?.service) && !choosing;
   $('shelves').hidden = !m?.service || (m.service === 'apple' && !apple);
+  // Changement de service : les albums et playlists affichés ne s'ouvriraient plus.
+  if (listedFor && m?.service && m.service !== listedFor) { found = null; searchRun++; openShelf(null); $('q').value = ''; }
   const silent = m?.service === 'apple' && !apple;
   $('alert').hidden = !m?.service || choosing || (CALM.includes(m.status) && !silent);
   if (!m?.service) { devicesFor = null; return; }
@@ -527,6 +529,8 @@ $('leave').onclick = () => {
 let searchTimer;
 let searchRun = 0; // une réponse en retard ne doit pas écraser la liste affichée
 let shelf = null; // rayon ouvert : { kind, id }
+let found = null; // dernière recherche, pour y revenir depuis un album
+let listedFor = null; // service auquel appartient la liste affichée
 const note = (text) => { $('search-note').textContent = text ?? ''; $('search-note').hidden = !text; };
 
 function trackRow(t) {
@@ -550,15 +554,57 @@ async function search() {
   openShelf(null);
   if (q.length < 2) return;
   try {
-    const res = await fetch(`/api/search?${new URLSearchParams({ room: code, q })}`);
-    const { tracks, error } = await res.json();
+    const ask = async (path) => {
+      const res = await fetch(`${path}?${new URLSearchParams({ room: code, q })}`);
+      const body = await res.json();
+      if (body.error) throw new Error(body.error);
+      return body;
+    };
+    // Les albums sont un plus : en panne ou trop lents, on montre les titres sans eux.
+    const more = me()?.service === 'apple' ? soon(5000, findAppleAlbums(q, ask)) : null;
+    const { tracks, albums } = await ask('/api/search');
+    const result = { q, tracks, albums: albums ?? await more ?? [], all: false };
     if (run !== searchRun) return;
-    if (error) throw new Error(error);
-    note(tracks.length ? null : 'Aucun résultat.');
-    $('results').replaceChildren(...tracks.map(trackRow));
+    found = result;
+    showFound();
   } catch (e) {
     if (run === searchRun) note(e.message);
   }
+}
+const soon = (ms, promise) => Promise.race([promise.catch(() => []), new Promise((r) => setTimeout(r, ms, []))]);
+
+// Le navigateur voit tout le catalogue ; sinon le serveur interroge le catalogue public.
+async function findAppleAlbums(q, ask) {
+  if (/^https?:|^spotify:/.test(q)) return [];
+  const mine = apple ? await appleAlbums(appleCall(), q) : null;
+  return mine ?? (await ask('/api/albums')).albums.map((a) => ({ ...a, viaServer: true }));
+}
+
+const ALBUMS_SHORT = 3; // au-delà, sur demande : les titres restent visibles sans défiler
+function showFound() {
+  const { q, tracks, albums, all } = found;
+  $('q').value = q;
+  openShelf(null);
+  const head = (text, ...kids) => el('li', { className: 'single head' }, el('h3', { textContent: text }), ...kids);
+  const rows = tracks.map(trackRow);
+  if (albums.length) {
+    const more = albums.length > ALBUMS_SHORT ? el('button', { className: 'quiet', textContent: all ? 'Réduire' : `Voir les ${albums.length}`, ariaLabel: all ? 'Réduire la liste des albums' : `Voir les ${albums.length} albums`, onclick: () => { found.all = !all; showFound(); $('results').querySelector('.head button').focus(); } }) : null;
+    rows.unshift(head('Albums', more), ...albums.slice(0, all ? albums.length : ALBUMS_SHORT).map((a) => listRow({ ...a, kind: 'album' })), ...(tracks.length ? [head('Titres')] : []));
+  }
+  note(rows.length ? null : 'Aucun résultat.');
+  $('results').replaceChildren(...rows);
+}
+
+// Playlist ou album : toute la ligne ouvre la liste, « Tout ajouter » l'ajoute sans l'ouvrir.
+function listRow(l) {
+  const open = () => browse(l);
+  const album = l.kind === 'album';
+  // Un album a plus de texte : son nom sert de bouton, pour lui laisser la place.
+  const button = (textContent, className) => el('button', { className, textContent, ariaLabel: `Ouvrir ${l.name}`, onclick: open });
+  return el('li', { className: album ? 'list album' : 'list', onclick: (e) => { if (!e.target.closest('button')) open(); } }, cover(l),
+    album ? el('div', {}, button(l.name, 'quiet name'), el('span', { textContent: [l.artist, l.year, `${l.count} titres`].filter(Boolean).join(', ') }))
+      : el('div', {}, el('strong', { textContent: l.name })),
+    el('div', { className: 'acts' }, album ? null : button('Ouvrir', 'quiet'), addAllButton(l)));
 }
 
 // ---------- Ma musique ----------
@@ -573,8 +619,9 @@ function sendList(tracks) {
 }
 
 let adding = false;
-async function addPlaylist({ id, name }, button) {
-  if (adding) return toast('Une playlist est déjà en cours d’ajout.');
+async function addWhole(list, button) {
+  const { name } = list;
+  if (adding) return toast('Un ajout est déjà en cours, attends qu’il se termine.');
   adding = button.disabled = true;
   button.textContent = 'Ajout…';
   let total = 0;
@@ -582,7 +629,7 @@ async function addPlaylist({ id, name }, button) {
   try {
     let offset = 0;
     for (let page = 0; page < 10 && offset != null && !full && !left; page++) {
-      const { tracks, next } = await readShelf({ kind: 'playlist', id }, offset);
+      const { tracks, next } = await readShelf(list, offset);
       if (tracks.length) {
         const r = await sendList(tracks);
         if (!r) return;
@@ -592,7 +639,7 @@ async function addPlaylist({ id, name }, button) {
       offset = next;
     }
     if (left) return;
-    toast(!total ? (full ? 'La file est déjà pleine (200 titres).' : 'Aucun titre à ajouter dans cette playlist.')
+    toast(!total ? (full ? 'La file est déjà pleine (200 titres).' : `Aucun titre à ajouter dans ${list.kind === 'album' ? 'cet album' : 'cette playlist'}.`)
       : `« ${name} » : ${total} titre${total > 1 ? 's ajoutés' : ' ajouté'}${full ? '. La file est pleine (200 titres).' : ''}`);
   } catch (e) {
     toast(e.message);
@@ -601,35 +648,36 @@ async function addPlaylist({ id, name }, button) {
     button.textContent = 'Tout ajouter';
   }
 }
-const addAllButton = (list) => el('button', { textContent: 'Tout ajouter', ariaLabel: `Ajouter toute la playlist ${list.name}`, onclick: (e) => addPlaylist(list, e.currentTarget) });
+const addAllButton = (list) => el('button', { textContent: 'Tout ajouter', ariaLabel: `Ajouter ${list.kind === 'album' ? 'tout l’album' : 'toute la playlist'} ${list.name}`, onclick: (e) => addWhole(list, e.currentTarget) });
 
 function openShelf(next) {
   shelf = next;
+  listedFor = state && me()?.service;
   $('results').replaceChildren();
   $('more').hidden = true;
-  $('list-head').hidden = shelf?.kind !== 'playlist';
-  $('add-all').replaceChildren(...(shelf?.kind === 'playlist' ? [addAllButton(shelf)] : []));
+  const inside = ['playlist', 'album'].includes(shelf?.kind);
+  $('list-head').hidden = !inside;
+  $('back').textContent = shelf?.kind === 'album' ? 'Retour à la recherche' : 'Retour aux playlists';
+  $('list-name').textContent = inside ? shelf.name : '';
+  $('add-all').replaceChildren(...(inside ? [addAllButton(shelf)] : []));
   note(null);
   for (const b of $('shelves').children) {
     b.ariaPressed = String(b.dataset.kind === shelf?.kind || (b.dataset.kind === 'playlists' && shelf?.kind === 'playlist'));
   }
 }
 
-const readShelf = ({ kind, id }, offset = 0) => (me().service === 'apple' ? appleLibrary(appleCall(), kind, id, offset) : spotifyLibrary(code, kind, id, offset));
+const readShelf = ({ kind, id, viaServer }, offset = 0) => (me().service === 'apple' && !viaServer ? appleLibrary(appleCall(), kind, id, offset) : serverLibrary(code, kind, id, offset));
 
 async function browse(next, offset = 0) {
   const run = ++searchRun;
-  if (!offset) { $('q').value = ''; openShelf(next); }
-  if (me().service === 'apple' && viaExtension && extensionTooOld()) return updateHelp();
+  if (!offset) { clearTimeout(searchTimer); $('q').value = ''; openShelf(next); }
+  if (me().service === 'apple' && !next.viaServer && viaExtension && extensionTooOld()) return updateHelp();
   $('more').hidden = true;
   note('Chargement…');
   try {
     const { tracks, lists, next: more } = await readShelf(next, offset);
     if (run !== searchRun) return;
-    const rows = lists ? lists.map((l) => el('li', { className: 'list' }, cover(l), el('div', {}, el('strong', { textContent: l.name })),
-      el('div', { className: 'acts' },
-        el('button', { className: 'quiet', textContent: 'Ouvrir', ariaLabel: `Ouvrir ${l.name}`, onclick: () => browse({ kind: 'playlist', id: l.id, name: l.name }) }),
-        addAllButton(l)))) : tracks.map(trackRow);
+    const rows = lists ? lists.map((l) => listRow({ ...l, kind: 'playlist' })) : tracks.map(trackRow);
     $('results').append(...rows);
     note($('results').children.length ? null : next.kind === 'current' ? `Lance un titre dans ${SERVICE_NAMES[me().service]}, puis reviens ici.` : 'Rien ici pour l’instant.');
     $('more').hidden = more == null;
@@ -645,7 +693,11 @@ function updateHelp() {
   $('results').replaceChildren(el('li', { className: 'single' }, el('a', { href: '/jam-apple-music.zip', download: 'jam-apple-music.zip', textContent: 'Télécharger la nouvelle version' })));
 }
 for (const b of $('shelves').children) b.onclick = () => browse({ kind: b.dataset.kind });
-$('back').onclick = () => browse({ kind: 'playlists' });
+$('back').onclick = () => {
+  if (shelf?.kind !== 'album' || !found) return browse({ kind: 'playlists' });
+  searchRun++; // la liste de l'album, si elle arrive en retard, est ignorée
+  showFound();
+};
 
 // Quelqu'un a lancé un titre dans son app pendant le jam : un clic le propose à tous.
 $('add-current').onclick = async () => {

@@ -26,6 +26,9 @@ before(async () => {
     if (req.url.startsWith('/me/playlists')) return out(200, { items: [{ id: 'p'.repeat(22), name: 'SECRETE' }] });
     if (req.url.startsWith('/me/tracks')) return out(200, { items: [{ track: TRACK }] });
     if (req.url.startsWith('/tracks/')) return out(200, TRACK);
+    if (req.url.startsWith(`/albums/${'z'.repeat(22)}`)) return out(200, { name: 'Album', images: [], tracks: { items: [TRACK], next: null } });
+    if (req.url.startsWith('/search') && req.url.includes('entity=album')) return out(200, { results: [{ collectionId: 55, collectionName: 'Album public', artistName: 'A', trackCount: 2, releaseDate: '2001-01-01' }, { collectionId: 56, collectionName: 'Seul', trackCount: 1 }] });
+    if (req.url.startsWith('/lookup') && req.url.includes('id=55')) return out(200, { results: [{ wrapperType: 'collection' }, { kind: 'song', trackId: 551, trackName: 'Un', artistName: 'A', trackTimeMillis: 60000 }, { kind: 'song', trackId: 552, trackName: 'Deux', artistName: 'A', trackTimeMillis: 60000 }] });
     if (req.url.startsWith('/search')) return out(200, { tracks: { items: [TRACK] }, results: [] });
     return out(200, { devices: [DEVICE], tracks: { items: [] } });
   }).listen(PORT + 1);
@@ -279,6 +282,23 @@ test('la bibliothèque Spotify n’est visible que par son propriétaire', async
   for (const id of ['../me', 'a/../../me/tracks', '%2e%2e']) assert.equal((await get(`/api/library?room=${code}&kind=playlist&id=${encodeURIComponent(id)}`, lina)).status, 502);
   assert.ok(!seen.some((x) => /playlists|tracks|recently/.test(x)), seen.join());
   assert.ok(!JSON.stringify(b.msgs).includes('SECRETE'));
+  a.close(); b.close();
+});
+test('albums : réservés aux membres du jam, et ajoutés en entier', async () => {
+  const [lina, geo, autre] = [await newCookie(), await newCookie(), await newCookie()]; const code = await newRoom(lina);
+  await login(lina, code);
+  const a = await join(lina, code); const b = await join(geo, code);
+  a.send(JSON.stringify({ type: 'service', service: 'spotify' })); await wait(100);
+  const [sp, am] = [`/api/library?room=${code}&kind=album&id=${'z'.repeat(22)}`, `/api/library?room=${code}&kind=album&id=55`];
+  for (const path of [sp, am, `/api/albums?room=${code}&q=album`]) assert.equal((await get(path, autre)).status, 403, path);
+  assert.equal((await get(sp, geo)).status, 403, 'un album Spotify demande son propre compte');
+  assert.deepEqual((await (await get(`/api/albums?room=${code}&q=album`, geo)).json()).albums.map((x) => [x.id, x.name, x.count]), [['55', 'Album public', 2]]);
+  const { tracks } = await (await get(am, geo)).json();
+  assert.deepEqual(tracks.map((t) => t.title), ['Un', 'Deux']);
+  b.send(JSON.stringify({ type: 'add-list', keys: tracks.map((t) => t.key) })); await wait(300);
+  assert.equal(b.msgs.findLast((m) => m.type === 'added-list').added, 2);
+  const mine = (await (await get(sp, lina)).json()).tracks;
+  assert.deepEqual([mine.length, mine[0].album], [1, 'Album']);
   a.close(); b.close();
 });
 test('titre envoyé par le navigateur : contrôlé, et réservé au lecteur Apple Music', async () => {

@@ -61,6 +61,12 @@ export async function appleCommand(cmd, args = {}) {
     // Recherche dans le catalogue complet, avec la session Apple Music ouverte.
     if (cmd === 'catalog') {
       const path = '/v1/catalog/{{storefrontId}}';
+      if (args.albums) {
+        const found = await timeout(mk.api.music(`${path}/search`, { term: args.albums, types: 'albums', limit: 10 }), 8000, 'timeout');
+        return { albums: (found.data.results?.albums?.data ?? []).map(({ id, attributes: a }) => ({ id, attributes: {
+          name: a.name, artistName: a.artistName, trackCount: a.trackCount, releaseDate: a.releaseDate, artwork: { url: a.artwork?.url },
+        } })) };
+      }
       const r = args.isrc
         ? await mk.api.music(`${path}/songs`, { 'filter[isrc]': args.isrc })
         : await mk.api.music(`${path}/search`, { term: args.term, types: 'songs', limit: 25 });
@@ -77,6 +83,7 @@ export async function appleCommand(cmd, args = {}) {
         /^\/v1\/me\/library\/(songs|playlists)$/,
         /^\/v1\/me\/library\/playlists\/[\w.-]+\/tracks$/,
         /^\/v1\/catalog\/\{\{storefrontId\}\}\/songs\/\d+$/,
+        /^\/v1\/catalog\/\{\{storefrontId\}\}\/albums\/\d+\/tracks$/,
       ];
       if (!allowed.some((re) => re.test(args.path))) return { error: 'error', message: 'Chemin refusé' };
       const { limit, offset, sort } = args.params ?? {};
