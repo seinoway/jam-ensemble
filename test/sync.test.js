@@ -90,3 +90,40 @@ test('même cible répétée : aucun redémarrage ; titre absent : silence', asy
   assert.equal(last().status, 'unavailable');
   assert.equal(player.calls.at(-1), 'pause');
 });
+test('état illisible (limite ou panne) : le titre n’est jamais relancé', async () => {
+  for (const error of [Object.assign(new SyncError('busy', 'x'), { retryMs: 70 }), new Error('panne'), new DOMException('trop long', 'TimeoutError')]) {
+    const { player, driver, last } = setup(20);
+    const read = player.read.bind(player);
+    const t = target(); driver.setTarget(t); await wait(500);
+    player.read = async () => { throw error; }; await wait(600);
+    assert.deepEqual(player.calls.filter((c) => c === 'start'), ['start']);
+    player.read = read; await wait(250);
+    assert.equal(last().status, 'ok');
+    await driver.stop();
+  }
+});
+test('départ en erreur mais titre bien lancé : pas de second départ', async () => {
+  const { player, driver, last } = setup(20);
+  const start = player.start.bind(player);
+  player.start = async (...a) => { await start(...a); throw new Error('trop long'); };
+  driver.setTarget(target()); await wait(700);
+  assert.deepEqual(player.calls.filter((c) => c === 'start'), ['start']);
+  assert.equal(last().status, 'ok');
+  await driver.stop();
+});
+test('lecteur qui repart de zéro à chaque saut : on n’insiste pas', async () => {
+  const { player, driver } = setup(20);
+  player.start = async (track) => { player.calls.push('start'); player.state = { id: track.id, pos: 0, at: Date.now(), playing: true }; };
+  player.seek = async () => { player.calls.push('seek'); player.state = { ...player.state, pos: 0, at: Date.now() }; };
+  driver.setTarget(target({ startedAt: Date.now() - 20000 })); await wait(1500);
+  assert.equal(player.calls.filter((c) => c === 'seek').length, 2);
+  await driver.stop();
+});
+test('pause refusée un instant : redemandée', async () => {
+  const { player, driver } = setup(20);
+  const t = target(); driver.setTarget(t); await wait(400);
+  const pause = player.pause.bind(player); let n = 0;
+  player.pause = async () => { if (n++ < 2) throw new SyncError('busy', 'x'); return pause(); };
+  driver.setTarget({ ...t, playing: false, position: 100 }); await wait(300);
+  assert.equal(player.state.playing, false);
+});

@@ -258,7 +258,7 @@ async function setService(room, m, service, free = false) {
   if (service === 'spotify' && !free) {
     if (!m.session.spotify) return;
     m.backend = new SpotifyBackend(m.session.spotify);
-    m.driver = new SyncDriver({ service: 'spotify', backend: m.backend, onStatus: (s) => m.service === 'spotify' && !m.free && setStatus(room, m, s) });
+    m.driver = new SyncDriver({ service: 'spotify', backend: m.backend, calmMs: 10000, onStatus: (s) => m.service === 'spotify' && !m.free && setStatus(room, m, s) });
     m.driver.setOffset(m.offsetMs);
     m.driver.setTarget(room.playback.target());
   }

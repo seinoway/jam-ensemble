@@ -303,9 +303,9 @@ const alertFor = (m) => (m.status === 'restricted' ? RESTRICTED
   : noAccount(m) ? 'Pour retrouver ce titre sur Spotify, une personne du jam doit connecter son compte Spotify. Un compte gratuit suffit.'
   : m.status === 'error' && m.service === 'apple' && state.target.track?.explicit ? `La lecture n’a pas démarré. Si Apple Music parle de restriction : ${RESTRICTED}`
     : ALERTS[m.status] ?? m.message ?? '');
-const CALM = ['ok', 'idle', 'paused', 'starting', 'busy', 'not-ready'];
+const CALM = ['ok', 'unchecked', 'idle', 'paused', 'starting', 'busy', 'not-ready'];
 const PEOPLE = {
-  idle: 'prêt', paused: 'en pause', starting: 'arrive…', busy: 'arrive…', 'not-ready': 'arrive…', unavailable: 'titre absent', detached: 'en pause de son côté',
+  unchecked: 'en lecture', idle: 'prêt', paused: 'en pause', starting: 'arrive…', busy: 'arrive…', 'not-ready': 'arrive…', unavailable: 'titre absent', detached: 'en pause de son côté',
   'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', restricted: 'titre explicite bloqué', premium: 'sans Premium', ad: 'en pub', preview: 'extrait seulement',
 };
 const statusOf = (m) => (!m.service ? 'choisit son service'

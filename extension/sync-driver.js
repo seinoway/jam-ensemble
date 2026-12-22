@@ -20,6 +20,10 @@ export class SyncError extends Error {
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const END_ZONE_MS = 3000;
 
+// Panne ou limite passagère : on ne sait pas ce que fait le lecteur. Ce n'est
+// surtout pas une raison de relancer le titre, qui joue sans doute très bien.
+const passing = (e) => typeof e.code !== 'string' || e.code === 'busy' || e.code === 'error';
+
 // Résumé de ce qu'un lecteur doit faire. En texte, car `track.<service>` peut
 // être complété après coup sur le même objet.
 const describe = (t, service) =>
@@ -112,14 +116,25 @@ export class SyncDriver {
       this.#onStatus({ status: !t.track ? 'idle' : !playable ? 'unavailable' : 'paused' });
       if (this.#sounding) {
         this.#sounding = false;
-        await this.#send(() => true, () => this.#backend.pause()).catch(() => {});
+        for (let i = 0; i < 5 && (i === 0 || live()); i++) {
+          try { await this.#send(() => i === 0 || live(), () => this.#backend.pause()); break; } catch (e) { await this.#sleep(e.retryMs ?? this.#opts.retryMs); }
+        }
       }
       return;
     }
 
     this.#onStatus({ status: 'starting' });
+    let failures = 0;
+    let doubt = false; // départ demandé, mais réponse en erreur : a-t-il eu lieu ?
     while (live()) {
       try {
+        // Avant de relancer : la première demande a pu aboutir malgré l'erreur.
+        if (doubt) {
+          const r = await this.#backend.read().catch(() => null);
+          if (!live()) return;
+          if (r?.playing && r.sameTrack) { await this.#follow(live, t); return; }
+        }
+        doubt = false;
         if (this.#backend.prepare) await this.#send(live, () => this.#backend.prepare(t.track));
         while (live()) {
           const wait = t.startedAt - this.startLatency - this.offsetMs - this.#now();
@@ -128,15 +143,19 @@ export class SyncDriver {
         }
         if (!live()) return;
         await this.#send(live, () => {
-          this.#sounding = true;
+          this.#sounding = doubt = true;
           return this.#backend.start(t.track, this.#aim(t, this.startLatency));
         });
         await this.#follow(live, t);
         return;
       } catch (e) {
         if (!live()) return;
-        this.#onStatus({ status: e.code ?? 'error', message: e.message });
-        await this.#sleep(this.#opts.retryMs);
+        this.#onStatus({ status: typeof e.code === 'string' ? e.code : 'error', message: e.message });
+        // De plus en plus espacé : relancer sans fin ferait entendre le titre en boucle.
+        doubt &&= passing(e);
+        const again = passing(e) && e.code !== 'busy' ? 2 ** Math.min(failures, 4) : 1;
+        failures++;
+        await this.#sleep(Math.max(e.retryMs ?? 0, this.#opts.retryMs * again));
       }
     }
   }
@@ -151,6 +170,10 @@ export class SyncDriver {
     let confirmed = false;
     let misses = 0;
     let held = null;
+    let unread = 0; // lectures d'état ratées de suite
+    let steady = 0; // mesures correctes de suite
+    let before = null; // décalage qui a motivé le dernier saut
+    let useless = 0; // sauts restés sans effet
     let lastCommand = 'start';
     let wait = o.settleMs;
     this.#corrections = 0;
@@ -158,8 +181,16 @@ export class SyncDriver {
     while (live()) {
       await this.#sleep(wait);
       if (!live()) return;
-      const r = await this.#backend.read();
+      let r;
+      try { r = await this.#backend.read(); } catch (e) {
+        if (!passing(e)) throw e;
+        if (!live()) return;
+        if (++unread >= 2) this.#onStatus(e.code === 'busy' ? { status: 'unchecked', message: 'Lecture en cours.' } : { status: 'error', message: e.message });
+        wait = Math.min(30000, Math.max(e.retryMs ?? 0, o.retryMs));
+        continue;
+      }
       if (!live()) return;
+      unread = 0;
 
       // Pub en cours : on n'y touche pas, et on se recale dès qu'elle est finie.
       if (r.held) {
@@ -169,8 +200,8 @@ export class SyncDriver {
         continue;
       }
       if (held && !r.buffering) {
-        held = lastCommand = null;
-        this.#corrections = 0;
+        held = lastCommand = before = null;
+        this.#corrections = useless = 0;
         if (!r.playing) {
           confirmed = false;
           await this.#send(live, () => this.#backend.start(t.track, this.#aim(t, this.startLatency)));
@@ -213,13 +244,24 @@ export class SyncDriver {
       lastCommand = null;
 
       const tolerance = o.toleranceMs + (r.precisionMs ?? 0);
-      if (Math.abs(drift) > tolerance && (this.#corrections < 3 || Math.abs(drift) > 2000)) {
+      const gap = Math.abs(drift);
+      // Un saut qui n'arrange rien (certains lecteurs repartent alors de zéro) n'est pas répété sans fin.
+      if (before !== null) useless = gap > 2000 && gap > before / 2 ? useless + 1 : 0;
+      before = null;
+      if (gap > tolerance && useless < 2 && (this.#corrections < 3 || gap > 2000)) {
         this.#corrections++;
-        await this.#send(live, () => this.#backend.seek(this.#aim(t, this.seekLatency)));
+        steady = 0;
+        try { await this.#send(live, () => this.#backend.seek(this.#aim(t, this.seekLatency))); } catch (e) {
+          if (!passing(e)) throw e;
+          wait = Math.min(30000, Math.max(e.retryMs ?? 0, o.retryMs));
+          continue;
+        }
+        before = gap;
         lastCommand = 'seek';
         wait = Math.min(o.settleMs * this.#corrections, 10000);
       } else {
-        wait = o.pollMs;
+        // Tout va bien : on interroge moins souvent, Spotify limite le nombre de demandes.
+        wait = ++steady > 3 ? o.calmMs ?? o.pollMs : o.pollMs;
       }
     }
   }

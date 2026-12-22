@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SpotifyBackend } from '../lib/spotify.js';
+import { SpotifyAccount, SpotifyBackend } from '../lib/spotify.js';
 import { resolve, searchSpotifyAll, spotifyLibrary } from '../lib/catalog.js';
 import { appleCommand } from '../extension/apple-command.js';
 import { appleAlbums, appleLibrary } from '../public/js/library.js';
@@ -58,6 +58,32 @@ test('reconnaît la copie locale d’un titre, sans la confondre avec un homonym
 });
 test('sans appareil, demande d’ouvrir Spotify', async () => {
   await assert.rejects(spotify([]).play(), (e) => e.code === 'no-device');
+});
+
+// ---------- Titre joué ----------
+
+test('autre édition du même titre acceptée, homonyme refusé, répétition coupée', async () => {
+  let item; let progress = 0; const asked = [];
+  const b = new SpotifyBackend({ request: async (method, path) => {
+    if (path === '/me/player') return { is_playing: true, repeat_state: 'context', progress_ms: progress, item };
+    if (path.endsWith('/devices')) return { devices: [{ id: 'd', name: 'd', is_active: true }] };
+    asked.push(path); return null;
+  } });
+  const track = { title: 'Papaoutai', artist: 'Stromae', durationMs: 232000, spotify: { uri: 'spotify:track:A', title: 'Papaoutai' } };
+  const heard = (uri, name, artist, ms) => { item = { uri, name, artists: [{ name: artist }], duration_ms: ms }; return b.read().then((r) => r.sameTrack); };
+  await b.prepare(track); await b.start(track, 0);
+  progress = 90000;
+  assert.equal(await heard('spotify:track:A', 'Papaoutai', 'Stromae', 232000), true);
+  assert.equal(await heard('spotify:track:B', 'Papaoutai', 'Stromae', 232900), true);
+  assert.equal(await heard('spotify:track:C', 'Papaoutai', 'Pentatonix', 218000), false);
+  assert.equal(await heard('spotify:track:D', 'Papaoutai (Live)', 'Stromae', 260000), false);
+  assert.equal(asked.filter((p) => p.includes('/repeat?state=off')).length, 1);
+  // Titre méconnaissable, mais que l'app lance à chacun de nos deux départs : c'est lui.
+  progress = 0;
+  assert.equal(await heard('spotify:track:E', 'パパウテ', 'ストロマエ', 232000), false);
+  assert.equal(await heard('spotify:track:E', 'パパウテ', 'ストロマエ', 232000), false, 'un seul départ ne suffit pas');
+  await new Promise((r) => setTimeout(r, 5)); await b.start(track, 0);
+  assert.equal(await heard('spotify:track:E', 'パパウテ', 'ストロマエ', 232000), true);
 });
 
 // ---------- Albums ----------
@@ -123,6 +149,19 @@ test('Apple Music : albums cherchés et lus par le navigateur, sans clip ni titr
     // Extension d'avant la 1.6 : elle répond par des titres, le serveur prendra le relais.
     assert.equal(await appleAlbums(async () => ({ songs: [] }), 'x'), null);
   } finally { delete globalThis.window; globalThis.setTimeout = later; }
+});
+
+test('limite de Spotify : partagée par tous les comptes, sans bloquer les commandes', async () => {
+  const real = globalThis.fetch; const warn = console.warn; const calls = [];
+  console.warn = () => {};
+  globalThis.fetch = async (url, { method }) => { calls.push(method); return method === 'GET' ? new Response('{"error":{"reason":"QUOTA_EXCEEDED"}}', { status: 429, headers: { 'retry-after': '1' } }) : new Response(null, { status: 204 }); };
+  try {
+    const [a, b] = [1, 2].map(() => new SpotifyAccount({ access_token: 'x', refresh_token: 'y', expires_in: 3600 }));
+    await assert.rejects(a.request('GET', '/me/player'), (e) => e.code === 'busy' && e.retryMs >= 1000);
+    await assert.rejects(b.request('GET', '/me/player'), { code: 'busy' });
+    await b.request('PUT', '/me/player/pause');
+    assert.deepEqual(calls, ['GET', 'PUT']);
+  } finally { globalThis.fetch = real; console.warn = warn; }
 });
 
 // À garder en dernier : il met le catalogue Apple en attente pour une minute.
