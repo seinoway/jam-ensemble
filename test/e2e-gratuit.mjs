@@ -15,6 +15,7 @@ const until = async (what, fn, ms = 15000) => {
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`Délai dépassé : ${what}`); await wait(100); }
 };
 const SONGS = [['0DiWol3AO6WpXZgp0goxAV', 'One More Time'], ['2VEZx7NWsZ1D0eJ4uv5Fym', 'Digital Love']];
+const ALBUM = 'a'.repeat(22);
 const item = ([id, name]) => ({ uri: `spotify:track:${id}`, name, artists: [{ name: 'Daft Punk' }], album: { name: 'Discovery', images: [] }, duration_ms: 300000, explicit: false, external_ids: { isrc: `X${id}` } });
 
 // Lina a Premium ; le compte « Gratis » est refusé par Spotify quand on veut le piloter.
@@ -29,6 +30,10 @@ const spotify = http.createServer(async (req, res) => {
   if (url.pathname === '/api/token') return out(200, { access_token: new URLSearchParams(body).get('code'), refresh_token: 'r', expires_in: 3600 });
   const who = (req.headers.authorization ?? '').replace('Bearer ', '');
   if (url.pathname === '/me') return out(200, { display_name: who });
+  if (url.pathname === '/search' && url.searchParams.get('q') === 'Discovery') {
+    return out(200, { albums: { items: [{ id: ALBUM, name: 'Discovery', total_tracks: 2 }] } });
+  }
+  if (url.pathname === '/albums/' + ALBUM) return out(200, { name: 'Discovery', tracks: { items: SONGS.map(item) } });
   if (url.pathname === '/search') { const q = url.searchParams.get('q').toLowerCase(); return out(200, { tracks: { items: SONGS.filter(([id, n]) => q.includes(id.toLowerCase()) || n.toLowerCase().includes(q)).map(item) } }); }
   if (url.pathname === '/me/player/devices') return out(200, { devices: [{ id: 'd', name: 'PC', type: 'Computer', is_active: true }] });
   if (who === 'Gratis' && req.method === 'PUT') return out(403, { error: { status: 403, message: 'Player command failed: Premium required', reason: 'PREMIUM_REQUIRED' } });
@@ -49,8 +54,13 @@ const WIDGET = `(() => {
   setInterval(() => (w.playing || w.ad) && say(), 1000);
   w.pub = (ms) => { hold(); w.ad = Date.now(); w.log.push('PUB'); say(); setTimeout(() => { w.ad = null; w.at = Date.now(); w.log.push('FIN'); say(); }, ms); };
   w.position = pos;
+  w.suite = () => { w.uri = 'spotify:track:${SONGS[1][0]}'; w.pos = 0; w.at = Date.now(); w.log.push('suite'); say(); };
   const c = { addListener: (n, f) => { w.on[n] = f; }, destroy() { w.playing = false; w.log.push('destroy'); },
-    loadUri(u) { w.log.push('load'); w.uri = u; w.playing = false; w.pos = 0; setTimeout(() => w.on.ready(), 300); },
+    loadUri(u) {
+      const album = u === 'spotify:album:${ALBUM}';
+      w.log.push(album ? 'album' : 'load'); w.uri = album ? 'spotify:track:${SONGS[0][0]}' : u;
+      w.playing = false; w.pos = 0; setTimeout(() => w.on.ready(), 300);
+    },
     play() { w.log.push('play'); setTimeout(() => { w.playing = true; w.at = Date.now(); say(); }, 500); }, resume() { this.play(); },
     pause() { w.log.push('pause'); hold(); w.playing = false; say(); }, seek(s) { w.log.push('seek'); setTimeout(() => { w.pos = s * 1000; w.at = Date.now(); say(); }, 400); } };
   window.onSpotifyIframeApiReady({ createController(el, o, cb) { w.uri = o.uri; el.textContent = 'lecteur'; cb(c); setTimeout(() => w.on.ready(), 300); } });
@@ -121,6 +131,21 @@ try {
 
     // Page rechargée : un clic suffit pour réécouter. Quitter arrête le lecteur.
     await b.reload(); await b.click('#fix:has-text("Écouter ici")'); await together('après rechargement');
+
+    // Un album ajouté en entier. Spotify passe de lui-même au titre demandé par le groupe.
+    await log();
+    await a.fill('#q', 'Discovery');
+    await a.getByRole('button', { name: 'Ajouter tout l’album Discovery' }).click();
+    await a.waitForSelector('#queue li:has-text("One More Time")');
+    await a.click('#skip');
+    await until('album chargé', () => b.evaluate(() => window.lecteur.log.includes('album')));
+    await together('début de l’album');
+    await log(); await b.evaluate(() => window.lecteur.suite()); await a.click('#skip');
+    await until('deuxième piste', () => lina.uri === 'spotify:track:' + SONGS[1][0]);
+    await together('enchaînement dans l’album');
+    assert.match(await log(), /^suite(,seek)*$/, 'aucun rechargement ni redémarrage du lecteur');
+    console.log('Album en continu : écart', await gap(), 'ms');
+
     await b.click('#leave'); await b.waitForSelector('#home:not([hidden])');
     assert.equal(await b.isHidden('#free'), true); assert.equal((await log()).split(',').at(-1), 'destroy');
 

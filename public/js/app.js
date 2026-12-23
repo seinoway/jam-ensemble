@@ -293,6 +293,7 @@ const ALERTS = {
   'no-device': 'Ouvre Spotify et lance n’importe quel titre : le jam prend le relais.',
   premium: 'Ton compte Spotify est gratuit. Tu peux écouter avec le lecteur de cette page.',
   ad: 'Pub Spotify en cours. On te remet avec le groupe juste après.',
+  waiting: 'Le titre ne démarre pas en arrière-plan. Garde cette page visible quelques secondes pour rejoindre le groupe.',
   preview: 'Spotify ne joue ici qu’un extrait. Connecte-toi à ton compte dans ce navigateur, puis reviens. Si ça continue, essaie avec Chrome.',
 };
 // L'extension, à partir de la 1.4.0, demande à Apple la cause exacte.
@@ -306,6 +307,7 @@ const alertFor = (m) => (m.status === 'restricted' ? RESTRICTED
 const CALM = ['ok', 'unchecked', 'idle', 'paused', 'starting', 'busy', 'not-ready'];
 const PEOPLE = {
   unchecked: 'en lecture', idle: 'prêt', paused: 'en pause', starting: 'arrive…', busy: 'arrive…', 'not-ready': 'arrive…', unavailable: 'titre absent', detached: 'en pause de son côté',
+  waiting: 'en attente du lecteur',
   'no-device': 'doit ouvrir Spotify', 'no-tab': 'doit ouvrir Apple Music', 'signed-out': 'doit se connecter', gesture: 'son bloqué', restricted: 'titre explicite bloqué', premium: 'sans Premium', ad: 'en pub', preview: 'extrait seulement',
 };
 const statusOf = (m) => (!m.service ? 'choisit son service'

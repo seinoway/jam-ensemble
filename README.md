@@ -37,6 +37,8 @@ Sur ton ordinateur, ouvre le site et clique **Apple Music** : l'installation est
 
 Tes amis Premium peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouverts (le jam et Apple Music).
 
+**Spotify gratuit pendant un jeu** — Dans les résultats Spotify, choisis **Tout ajouter** sur un album et démarre à la première piste avant de retourner au jeu. Jam laisse le lecteur enchaîner les pistes dans l’ordre quand il le peut. Pour un titre isolé, un saut ou une file modifiée, le navigateur peut attendre que la page redevienne visible. L’essai sur Chrome a fonctionné avec des extraits. Les titres entiers restent à vérifier avec un compte gratuit connecté.
+
 **Juste écouter, avec l'extension :** pas besoin de garder le site ouvert. Clique sur l'icône Jam du navigateur, colle le code ou le lien du jam, choisis ton service, puis **Rejoindre**. Avec Apple Music, seul son onglet doit rester ouvert. Avec Spotify, connecte ton compte dans l'onglet qui s'ouvre : le son sort ensuite de ton app Spotify. Pour ajouter des titres, passe par le site.
 
 ## En cas de souci
@@ -44,6 +46,7 @@ Tes amis Premium peuvent verrouiller leur téléphone. Toi, garde les deux ongle
 | Message | Solution |
 |---|---|
 | Son bloqué | Appuie une fois sur lecture dans l'onglet Apple Music, puis « Activer le son » |
+| En attente du lecteur | Rends l’onglet du jam visible quelques secondes. Dès que Spotify démarre, Jam mesure le décalage et te recale sur le groupe. |
 | Doit ouvrir Spotify | Ouvrir l'app Spotify et lancer un titre une seconde ; l'app réessaie seule |
 | « Contenu faisant l'objet d'une restriction » | Cliquer sur l'icône Jam du navigateur, puis « Un titre explicite est bloqué ? » : l'extension demande à Apple la cause exacte. Le réglage du site (music.apple.com, **Réglages** > **Contrôle parental**) est distinct de celui de l'app |
 | Extrait seulement (Spotify gratuit) | Se connecter sur open.spotify.com dans le même navigateur, puis revenir. Sinon, essayer avec Chrome |
@@ -75,3 +78,5 @@ npm install && cp .env.example .env && npm start
 ```
 
 Tests : `npm test`, et `node test/e2e.mjs` pour un jam complet avec de faux services (Playwright requis).
+
+`node test/e2e-gratuit.mjs` vérifie le lecteur gratuit avec des services simulés. Pour comparer les navigateurs avec Spotify, voir les [essais en arrière-plan](test/spotify-arriere-plan.md).

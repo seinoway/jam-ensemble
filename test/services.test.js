@@ -113,7 +113,16 @@ test('Spotify : un long album se lit par pages, avec sa pochette', async () => {
   assert.deepEqual([one.tracks.length, one.next, one.tracks[0].artwork, one.tracks[0].album], [50, 50, 'https://i.scdn.co/x', 'Album']);
   const two = await spotifyLibrary(account, 'album', ALBUM, one.next);
   assert.deepEqual([two.tracks.length, two.next, two.tracks[0].title], [10, null, 'Titre 50']);
+  assert.equal(one.tracks[0].spotify.albumUri, `spotify:album:${ALBUM}`);
+  assert.equal(one.tracks[0].spotify.albumIndex, 0);
+  assert.equal(two.tracks[0].spotify.albumIndex, 50);
+  assert.notEqual(one.tracks[0].key, one.tracks[0].spotify.uri);
   await assert.rejects(spotifyLibrary(account, 'album', '../me', 0), /Liste inconnue/);
+});
+test('un premier titre indisponible ne transforme pas le deuxième en début d’album', async () => {
+  const account = { request: async () => ({ tracks: { items: [null, spSong(1)] } }) };
+  const { tracks } = await spotifyLibrary(account, 'album', ALBUM, 0);
+  assert.equal(tracks[0].spotify.albumIndex, 1);
 });
 test('un titre venu d’un album Spotify retrouve son code ISRC avant d’être cherché chez Apple', async () => {
   const track = { title: 'Titre', artist: 'Artiste', durationMs: 200000, spotify: { uri: spSong(7).uri } };
