@@ -37,13 +37,26 @@ Sur ton ordinateur, ouvre le site et clique **Apple Music** : l'installation est
 
 Tes amis Premium peuvent verrouiller leur téléphone. Toi, garde les deux onglets ouverts (le jam et Apple Music).
 
-**Juste écouter, avec l'extension :** pas besoin de garder le site ouvert. Clique sur l'icône Jam du navigateur, colle le code ou le lien du jam, choisis ton service, puis **Rejoindre**. Avec Apple Music, seul son onglet doit rester ouvert. Avec Spotify, connecte ton compte dans l'onglet qui s'ouvre : le son sort ensuite de ton app Spotify. Pour ajouter des titres, passe par le site.
+### Spotify gratuit en arrière-plan
+
+Sur ordinateur, ouvre **Spotify gratuit**. Pour une file qui mélange plusieurs albums, clique sur **Activer le mode jeu** avant de passer au jeu. Garde l’onglet du jam ouvert. Au prochain chargement d’un titre avec l’onglet masqué, l’extension Jam utilise le lecteur officiel en arrière-plan. Les amis peuvent continuer à ajouter des titres. Rien ne s’affiche par-dessus le jeu.
+
+Ce mode expérimental nécessite la version 1.7 de l’extension Jam et la version correspondante du site. Si le bouton manque, ouvre **Écouter pendant un jeu en plein écran** pour installer ou mettre à jour l’extension Chrome. Le choix reste enregistré dans le navigateur. Pour le désactiver, clique sur **Mode jeu activé**. Le retour au lecteur habituel se fait au prochain chargement de titre.
+
+Sans extension, le navigateur peut attendre le retour sur l’onglet pour démarrer un titre différent. Pour écouter un album dans l’ordre, choisis **Tout ajouter** sur un album Spotify et démarre à la première piste.
+
+Les essais avec Spotify ont porté sur des extraits. Les titres entiers et les publicités restent à vérifier avec un compte gratuit connecté. Voir les [résultats du mode jeu](test/spotify-arriere-plan.md#mode-jeu-et-file-mixte).
+
+### Écouter depuis l’extension avec Premium ou Apple Music
+
+Clique sur l’icône Jam du navigateur, colle le code ou le lien d’invitation, puis clique sur **Rejoindre**. Avec Apple Music, seul son onglet doit rester ouvert. Avec Spotify Premium, connecte ton compte dans l’onglet qui s’ouvre. Le son sort ensuite de ton app Spotify. Pour ajouter des titres, passe par le site.
 
 ## En cas de souci
 
 | Message | Solution |
 |---|---|
 | Son bloqué | Appuie une fois sur lecture dans l'onglet Apple Music, puis « Activer le son » |
+| En attente du lecteur | Rends l’onglet du jam visible quelques secondes. Dès que Spotify démarre, Jam mesure le décalage et te recale sur le groupe. |
 | Doit ouvrir Spotify | Ouvrir l'app Spotify et lancer un titre une seconde ; l'app réessaie seule |
 | « Contenu faisant l'objet d'une restriction » | Cliquer sur l'icône Jam du navigateur, puis « Un titre explicite est bloqué ? » : l'extension demande à Apple la cause exacte. Le réglage du site (music.apple.com, **Réglages** > **Contrôle parental**) est distinct de celui de l'app |
 | Extrait seulement (Spotify gratuit) | Se connecter sur open.spotify.com dans le même navigateur, puis revenir. Sinon, essayer avec Chrome |
@@ -75,3 +88,5 @@ npm install && cp .env.example .env && npm start
 ```
 
 Tests : `npm test`, et `node test/e2e.mjs` pour un jam complet avec de faux services (Playwright requis).
+
+`node test/e2e-gratuit.mjs` vérifie le lecteur gratuit avec des services simulés. Pour comparer les navigateurs avec Spotify, voir les [essais en arrière-plan](test/spotify-arriere-plan.md).

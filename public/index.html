@@ -70,7 +70,20 @@
   <section class="card free" id="free" aria-labelledby="free-title" hidden>
     <h2 id="free-title">Ton lecteur Spotify</h2>
     <div id="free-box"></div>
-    <p class="note">Le son sort d’ici : garde cette page ouverte. Après une pub, tu es remis avec le groupe.</p>
+    <p class="note" id="free-note">Garde cet onglet ouvert. Après une pub, tu rejoins automatiquement le groupe.</p>
+    <div class="row game" id="game" hidden>
+      <button id="game-toggle" aria-pressed="false" aria-describedby="game-note">Mode jeu</button>
+      <p class="note" id="game-note"></p>
+    </div>
+    <details class="help" id="game-help" hidden>
+      <summary>Écouter pendant un jeu en plein écran</summary>
+      <p>Le mode jeu expérimental utilise l’extension Jam 1.7 pour Chrome sur ordinateur. Il ne crée aucune playlist et n’affiche rien par-dessus le jeu.</p>
+      <ol>
+        <li><a href="/jam-apple-music.zip" download>Télécharge l’extension Jam</a> et décompresse le fichier.</li>
+        <li>Ouvre <code>chrome://extensions</code>, active le mode développeur et clique sur « Charger l’extension non empaquetée ». Choisis le dossier décompressé.</li>
+        <li>Si Jam est déjà installé, remplace ses fichiers et clique sur sa flèche de rechargement. Actualise ensuite cette page.</li>
+      </ol>
+    </details>
   </section>
 
   <section class="card now" aria-labelledby="track-title">

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jam · Test de lecture en arrière-plan</title>
+<style>
+  body { max-width: 46rem; margin: 3rem auto; padding: 0 1rem; font: 16px/1.5 system-ui; color:#152239 }
+  button,select { font: inherit; padding: .6rem; margin: 0 .4rem 1rem 0 }
+  pre { background: #edf2f7; border-radius: .6rem; padding: 1rem; white-space: pre-wrap }
+</style>
+<h1>Spotify en arrière-plan</h1>
+<p>Pour les trois premiers essais, utilise un navigateur déconnecté de Spotify. Clique sur Démarrer. Dès que le premier extrait avance, change d’onglet et reviens après 25 secondes. Recommence en restant ici pour comparer.</p>
+<label>Essai <select id="mode">
+  <option value="loadUri">Changement avec loadUri</option>
+  <option value="loadEntity">Changement avec loadEntity</option>
+  <option value="preload">Deux lecteurs préparés à l’avance</option>
+  <option value="album">Album en lecture continue</option>
+</select></label>
+<button id="go" disabled>Démarrer</button>
+<div id="slot1"></div><div id="slot2"></div>
+<p>Le test utilise les lecteurs officiels. Le journal reste dans cette page. Pour l’album, attends la fin naturelle du premier morceau et quelques secondes de plus.</p>
+<p id="result" role="status">Chargement du lecteur…</p>
+<pre id="log" aria-label="Événements du lecteur"></pre>
+<script>
+const first = 'spotify:track:0DiWol3AO6WpXZgp0goxAV';
+const second = 'spotify:track:2VEZx7NWsZ1D0eJ4uv5Fym';
+const album = 'spotify:album:2noRn2Aes5aoNVsU6iWThc';
+const select = document.querySelector('#mode');
+const requested = new URLSearchParams(location.search).get('mode');
+if ([...select.options].some(o => o.value === requested)) select.value = requested;
+const mode = select.value;
+const result = document.querySelector('#result');
+select.onchange = () => { location.search = '?mode=' + select.value; };
+const go = document.querySelector('#go');
+const t0 = Date.now();
+const log = (msg) => {
+  const line = ((Date.now() - t0) / 1000).toFixed(1) + ' s  ' + document.visibilityState + '  ' + msg;
+  document.querySelector('#log').textContent += line + '\n';
+};
+document.addEventListener('visibilitychange', () => log('visibilitychange'));
+window.onSpotifyIframeApiReady = async api => {
+  let switching = false, started = false, last, confirmed = false;
+  const expected = mode === 'album' ? 'spotify:track:3H3cOQ6LBLSvmcaV7QkZEu' : second;
+  const create = (i, uri) => new Promise(resolve => {
+    api.createController(document.querySelector('#slot' + i), { uri, width:'100%', height:152 }, c => {
+      const frame = document.querySelectorAll('iframe')[i - 1];
+      if (frame) {
+        frame.loading = 'eager';
+        frame.addEventListener('load', () => log(i + ' iframe.load'));
+      }
+      c.addListener('ready', () => {
+        log(i + ' ready');
+        resolve(c);
+        if (switching && mode !== 'preload' && i === 1) { switching = false; c.play(); }
+      });
+      c.addListener('playback_started', ({data}) => log(i + ' début ' + data?.playingURI));
+      c.addListener('playback_update', ({data:d}) => {
+        if (i === 1) last = d;
+        log(i + ' ' + d.playingURI + ' pause=' + d.isPaused + ' ' + d.position + '/' + d.duration);
+        if (!confirmed && d.playingURI === expected && !d.isPaused && d.position > 0) {
+          confirmed = true;
+          result.textContent = document.hidden
+            ? 'La deuxième piste a avancé pendant que la page était masquée.'
+            : 'La deuxième piste a commencé à avancer avec la page visible.';
+        }
+      });
+    });
+  });
+  const a = await create(1, mode === 'album' ? album : first);
+  const b = mode === 'preload' ? await create(2, second) : null;
+  if (mode === 'loadEntity' && typeof a.loadEntity !== 'function') {
+    result.textContent = 'loadEntity indisponible sur ce lecteur.';
+    return;
+  }
+  result.textContent = 'Prêt pour le test.';
+  go.disabled = false;
+  go.onclick = () => {
+    if (started) return;
+    started = true;
+    go.disabled = select.disabled = true;
+    log('lecture demandée');
+    result.textContent = 'En attente de la deuxième piste…';
+    a.play();
+    if (mode === 'album') return;
+    setTimeout(() => {
+      if (last?.playingURI !== first || last.isPaused || !(last.position > 0) || !(last.duration > 0 && last.duration < 20000)) {
+        result.textContent = 'Essai non concluant. Le premier extrait n’a pas été confirmé.';
+        log('essai non concluant, premier titre non confirmé');
+        return;
+      }
+      log('changement ' + mode);
+      if (b) { a.pause(); b.play(); }
+      else { switching = true; a[mode](second); }
+    }, 10000);
+  };
+};
+</script>
+<script src="https://open.spotify.com/embed/iframe-api/v1" async onerror="log('API indisponible')"></script>
+</html>

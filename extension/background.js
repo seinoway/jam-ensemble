@@ -2,7 +2,7 @@ import { appleCommand } from './apple-command.js';
 import { Jam, parseInvite } from './jam.js';
 
 const APPLE = 'https://music.apple.com/';
-const COMMANDS = new Set(['open', 'prepare', 'start', 'pause', 'seek', 'read', 'catalog', 'library', 'current', 'spotify']);
+const COMMANDS = new Set(['open', 'prepare', 'start', 'pause', 'seek', 'read', 'catalog', 'library', 'current', 'spotify', 'audio-open']);
 const PLAYBACK = new Set(['prepare', 'start', 'pause', 'seek']);
 
 // Seuls les sites écrits dans le manifeste peuvent piloter la musique.
@@ -87,9 +87,27 @@ async function fromPopup({ popup, invite, name, service: wanted }) {
 
 // ---------- Commandes de la page du jam ----------
 
+// Chrome ferme le document après 30 s de silence. Deux onglets peuvent en
+// demander un en même temps, mais il n'y en a qu'un par profil.
+let opening;
+async function openAudio() {
+  const url = chrome.runtime.getURL('audio.html');
+  const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [url] });
+  if (!contexts.length) await chrome.offscreen.createDocument({
+    url, reasons: ['AUDIO_PLAYBACK'],
+    justification: 'Continuer la lecture Spotify demandée dans Jam quand son onglet passe en arrière-plan.',
+  });
+  return { ok: true };
+}
+
 async function fromPage({ cmd, args }, sender) {
   if (!sender.origin || !SITES.includes(siteOf(sender.origin))) return { error: 'not-approved' };
   if (!COMMANDS.has(cmd)) return { error: 'error', message: 'Commande inconnue' };
+  if (cmd === 'audio-open') {
+    if (!sender.tab || sender.frameId !== 0 || !chrome.offscreen) return { error: 'not-approved' };
+    opening ??= openAudio().finally(() => { opening = null; });
+    return opening;
+  }
   if (cmd === 'open') { await openApple(); return { ok: true }; }
   await ready;
   if (cmd === 'spotify') {
