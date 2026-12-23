@@ -140,3 +140,31 @@ test('après une mise en veille, le titre repart au bon endroit sans passer pour
   assert.ok(Math.abs(player.pos() - (Date.now() - t.startedAt)) < 100);
   await driver.stop();
 });
+
+test('réveil confirmé : respecter la pause personnelle et le changement de titre qui suivent', async () => {
+  for (const action of ['pause', 'autre titre']) {
+    let now = 100000, starts = 0, timer;
+    let playing = true, sameTrack = true;
+    const backend = {
+      async start() { starts++; },
+      async pause() {},
+      async read() { return { active: true, playing, sameTrack, positionMs: now - 100000, at: now }; },
+    };
+    const driver = new SyncDriver({ service: 'x', backend, now: () => now, setTimer: (fn, ms) => { timer = { fn, ms }; } });
+    const step = async (extra = 0) => {
+      now += timer.ms + extra;
+      timer.fn();
+      await new Promise(setImmediate);
+    };
+    driver.setTarget(target({ startedAt: now }));
+    await new Promise(setImmediate);
+    await step();
+    await step(6000); // au réveil, la musique est déjà en rythme
+    if (action === 'pause') playing = false;
+    else sameTrack = false;
+    await step(); await step();
+    assert.equal(starts, 1, action);
+    assert.equal(driver.detached, true);
+    await driver.stop();
+  }
+});

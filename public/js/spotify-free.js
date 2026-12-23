@@ -109,8 +109,9 @@ export class FreeBackend {
 
   async prepare(track) {
     const { uri, albumUri, albumIndex } = track.spotify;
-    if (this.#track?.spotify.uri === uri && this.#ready && !this.#player?.closed) return this.#ready;
+    // Une pub sans nouvelles peut avoir invalidé le lecteur du même morceau.
     this.#respectAd();
+    if (this.#track?.spotify.uri === uri && this.#ready && !this.#player?.closed) return this.#ready;
     this.#continuing = Boolean(this.#album) && !this.#player?.closed && await this.#continued(track);
     this.#respectAd();
     this.#track = track;
@@ -175,7 +176,7 @@ export class FreeBackend {
   async start(track, positionMs) {
     const asked = this.#now();
     this.#pauseAfterAd = false;
-    const again = this.#track?.spotify.uri === track.spotify.uri && this.#last?.position > 0 && this.#sameTrack();
+    const again = this.#held !== 'ad' && this.#track?.spotify.uri === track.spotify.uri && this.#last?.position > 0 && this.#sameTrack();
     await this.prepare(track);
     this.#respectAd();
     this.#waiting = false;

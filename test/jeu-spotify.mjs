@@ -27,11 +27,13 @@ export async function gameTest({ chromium, code, host, add, songs, until }) {
     await p.waitForSelector('#game-steps a[download="extension-jam.zip"]', { visible: true });
     await Promise.all([p.waitForNavigation(), installed()]);
     await p.waitForSelector('#fix', { visible: true });
+    assert.match(await p.$eval('#alert-text', (el) => el.textContent), /non détectée/);
     await p.click('#fix');
     await p.waitForSelector('#game-steps [role=alert]', { visible: true }); // cliqué trop tôt : on le lui dit
     await browser.installExtension(fileURLToPath(new URL('../extension', import.meta.url)));
     await Promise.all([p.waitForNavigation(), installed()]);
     await p.waitForSelector('#fix', { visible: true });
+    assert.match(await p.$eval('#alert-text', (el) => el.textContent), /Extension installée/);
     await p.click('#fix');
     await p.waitForSelector('#game-toggle', { visible: true });
     console.log('Installation pas à pas validée.');

@@ -257,3 +257,12 @@ test('pub sans plus de nouvelles : attendue jusqu’à sa fin et au-delà, puis 
     await backend.prepare(track('B')); assert.equal(opened(), 2);
   }
 });
+
+test('pub figée : reprendre le même morceau rouvre le lecteur avant de lancer le son', async () => {
+  const { backend, say, pass, opened } = game();
+  await backend.start(track('A'), 0);
+  say({ playingURI: 'spotify:ad:x', duration: 30000, position: 2000 });
+  pass(90000);
+  await backend.start(track('A'), 0);
+  assert.equal(opened(), 2);
+});
