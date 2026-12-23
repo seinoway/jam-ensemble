@@ -609,13 +609,14 @@ let found = null; // dernière recherche, pour y revenir depuis un album
 let listedFor = null; // service auquel appartient la liste affichée
 const note = (text) => { $('search-note').textContent = text ?? ''; $('search-note').hidden = !text; };
 
-function trackRow(t) {
+// `mark` : ce qui distingue deux lignes autrement identiques.
+function trackRow(t, mark = '') {
   const button = el('button', { textContent: 'Ajouter', ariaLabel: `Ajouter ${t.title}`, onclick: async () => {
     button.disabled = true;
     await addTrack(t);
     setTimeout(() => { button.disabled = false; }, 3000);
   } });
-  return el('li', {}, cover(t), el('div', {}, el('strong', { textContent: t.title }), el('span', { textContent: `${t.artist}, ${time(t.durationMs)}` })), button);
+  return el('li', {}, cover(t), el('div', {}, el('strong', { textContent: t.title }), el('span', { textContent: `${t.artist}, ${time(t.durationMs)}${mark}` })), button);
 }
 async function addTrack(t) {
   if (!t.song) return send({ type: 'add', key: t.key });
@@ -662,7 +663,9 @@ function showFound() {
   $('q').value = q;
   openShelf(null);
   const head = (text, ...kids) => el('li', { className: 'single head' }, el('h3', { textContent: text }), ...kids);
-  const rows = tracks.map(trackRow);
+  // Même titre en version explicite et censurée : on dit laquelle est explicite.
+  const twin = (t) => tracks.some((x) => x !== t && !x.explicit && x.title === t.title && x.artist === t.artist);
+  const rows = tracks.map((t) => trackRow(t, t.explicit && twin(t) ? ', explicite' : ''));
   if (albums.length) {
     const more = albums.length > ALBUMS_SHORT ? el('button', { className: 'quiet', textContent: all ? 'Réduire' : `Voir les ${albums.length}`, ariaLabel: all ? 'Réduire la liste des albums' : `Voir les ${albums.length} albums`, onclick: () => { found.all = !all; showFound(); $('results').querySelector('.head button').focus(); } }) : null;
     rows.unshift(head('Albums', more), ...albums.slice(0, all ? albums.length : ALBUMS_SHORT).map((a) => listRow({ ...a, kind: 'album' })), ...(tracks.length ? [head('Titres')] : []));
@@ -756,7 +759,7 @@ async function browse(next, offset = 0) {
   try {
     const { tracks, lists, next: more } = await readShelf(next, offset);
     if (run !== searchRun) return;
-    const rows = lists ? lists.map((l) => listRow({ ...l, kind: 'playlist' })) : tracks.map(trackRow);
+    const rows = lists ? lists.map((l) => listRow({ ...l, kind: 'playlist' })) : tracks.map((t) => trackRow(t));
     $('results').append(...rows);
     note($('results').children.length ? null : next.kind === 'current' ? `Lance un titre dans ${SERVICE_NAMES[me().service]}, puis reviens ici.` : 'Rien ici pour l’instant.');
     $('more').hidden = more == null;

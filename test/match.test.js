@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bestMatch, coreTitle, score, versionTags } from '../lib/match.js';
+import { bestMatch, coreTitle, score, versionTags, withoutRepeats } from '../lib/match.js';
 import { parseLink } from '../lib/catalog.js';
 
 const t = (title, artist, s, extra) => ({ title, artist, durationMs: s * 1000, ...extra });
@@ -41,6 +41,16 @@ test('collectif crédité autrement : accepté seulement avec même album et dur
   const w = t('Bande organisée', 'Jul, SCH, Naps', 356, { album: '13 Organisé' });
   assert.ok(score(w, t('Bande organisée', '13 Organisé', 356, { album: '13 Organisé' })) >= 0.7);
   assert.equal(score(w, t('Bande Organisée', 'Sebastien Lewis', 356, { album: 'Single' })), 0);
+});
+test('recherche : un titre sorti en single et sur un album n’apparaît qu’une fois', () => {
+  const s = (title, artist, seconds, more) => ({ title, artist, durationMs: seconds * 1000, explicit: false, ...more });
+  const single = s('swordsman', 'Night Tapes', 208, { isrc: 'A' });
+  const others = [
+    s('swordsman', 'Night Tapes', 208, { explicit: true }), s('swordsman (Live)', 'Night Tapes', 208),
+    s('swordsman', 'Night Tapes', 250), s('swordsman', 'Autre', 208), s('Autre titre', 'Night Tapes', 208),
+  ];
+  const repeats = [s('Swordsman', 'Night Tapes', 209, { isrc: 'B' }), s('swordsman - Bonus', 'Night Tapes', 208, { isrc: 'A' })];
+  assert.deepEqual(withoutRepeats([single, ...repeats, ...others]), [single, ...others]);
 });
 test('préfère l’original à une édition spéciale', () => {
   const w = t('Get Lucky (feat. Pharrell Williams and Nile Rodgers)', 'Daft Punk', 369);

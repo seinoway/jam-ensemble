@@ -9,6 +9,7 @@ import { SyncDriver } from './extension/sync-driver.js';
 import { SpotifyBackend, finishLogin, spotifyClientId, startLogin } from './lib/spotify.js';
 import { extensionZip } from './lib/extension-zip.js';
 import { checked, spotifyLibrary, appleKeysReady, appleToken, itunesAlbum, itunesAlbums, lookup, parseLink, resolve, searchApple, searchSpotifyAll } from './lib/catalog.js';
+import { withoutRepeats } from './lib/match.js';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 const PORT = Number(process.env.PORT ?? 3000);
@@ -543,11 +544,10 @@ async function search(req, res, url) {
     const link = parseLink(q);
     if (link) return json(res, 200, { tracks: remember(room, [await lookup(link, account)].filter(Boolean)) });
     if (m.service === 'spotify' && s.spotify) {
-      const found = await searchSpotifyAll(s.spotify, q);
-      remember(room, found.tracks);
-      return json(res, 200, found);
+      const { tracks, albums } = await searchSpotifyAll(s.spotify, q);
+      return json(res, 200, { tracks: remember(room, withoutRepeats(tracks)), albums });
     }
-    return json(res, 200, { tracks: remember(room, await searchApple(q, 12, appleRemote(room, s))) });
+    return json(res, 200, { tracks: remember(room, withoutRepeats(await searchApple(q, 12, appleRemote(room, s)))) });
   } catch (e) {
     return json(res, 502, { error: e.message });
   }
