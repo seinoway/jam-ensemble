@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Jam – Spotify et Apple Music",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Rejoins un jam avec son code, ou laisse la page du jam piloter ton onglet Apple Music et y lire tes titres.",
   "minimum_chrome_version": "116",
   "permissions": [

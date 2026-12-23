@@ -39,9 +39,9 @@ Tes amis Premium peuvent verrouiller leur téléphone. Toi, garde les deux ongle
 
 ### Spotify gratuit en arrière-plan
 
-Sur ordinateur, ouvre **Spotify gratuit**. Pour une file qui mélange plusieurs albums, clique sur **Activer le mode jeu** avant de passer au jeu. Garde l’onglet du jam ouvert. Au prochain chargement d’un titre avec l’onglet masqué, l’extension Jam utilise le lecteur officiel en arrière-plan. Les amis peuvent continuer à ajouter des titres. Rien ne s’affiche par-dessus le jeu.
+Sur ordinateur, ouvre **Spotify gratuit**, puis **Tu joues en même temps ? Installe le mode jeu** et suis les étapes, une seule fois. Ensuite, lance ton jeu en laissant l’onglet du jam ouvert. Dès que l’onglet est caché, l’extension Jam (1.7 ou plus) charge les titres suivants avec le lecteur officiel, en arrière-plan. Les amis peuvent continuer à ajouter des titres. Rien ne s’affiche par-dessus le jeu.
 
-Ce mode expérimental nécessite la version 1.7 de l’extension Jam et la version correspondante du site. Si le bouton manque, ouvre **Écouter pendant un jeu en plein écran** pour installer ou mettre à jour l’extension Chrome. Le choix reste enregistré dans le navigateur. Pour le désactiver, clique sur **Mode jeu activé**. Le retour au lecteur habituel se fait au prochain chargement de titre.
+Le mode jeu est allumé d’office une fois l’extension installée. Pour l’éteindre, clique sur **Mode jeu activé**. Le choix reste enregistré dans le navigateur.
 
 Sans extension, le navigateur peut attendre le retour sur l’onglet pour démarrer un titre différent. Pour écouter un album dans l’ordre, choisis **Tout ajouter** sur un album Spotify et démarre à la première piste.
 

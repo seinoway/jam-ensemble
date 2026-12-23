@@ -525,7 +525,7 @@ async function handle(req, res) {
   if (game) { allowWidget(res, game[1]); return file(res, join(ROOT, 'public/lecteur-spotify.html')); }
   if (path === '/jam-apple-music.zip') {
     const zip = await extensionZip(join(ROOT, 'extension'), base);
-    res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="jam-apple-music.zip"', 'cache-control': 'no-cache' });
+    res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="extension-jam.zip"', 'cache-control': 'no-cache' });
     return res.end(zip);
   }
   if (SHARED[path]) return file(res, join(ROOT, SHARED[path]));

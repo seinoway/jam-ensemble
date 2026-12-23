@@ -209,9 +209,9 @@ function appleHelp() {
   help('setup-help',
     el('p', { textContent: 'Il manque une petite extension. À faire une seule fois :' }),
     el('ol', {},
-      el('li', {}, el('a', { href: '/jam-apple-music.zip', download: 'jam-apple-music.zip', textContent: 'Télécharge l’extension' }), ', puis décompresse-la : sur Windows, clic droit et « Extraire tout » ; sur Mac, double-clic.'),
+      el('li', {}, el('a', { ...ZIP, textContent: 'Télécharge l’extension' }), ', puis décompresse-la : sur Windows, clic droit et « Extraire tout » ; sur Mac, double-clic.'),
       el('li', {}, 'Ouvre un nouvel onglet à l’adresse ', el('code', { textContent: 'chrome://extensions' }), ' et active « Mode développeur » en haut à droite.'),
-      el('li', { textContent: 'Clique « Charger l’extension non empaquetée » et choisis le dossier jam-apple-music, celui où se trouve manifest.json.' }),
+      el('li', { textContent: 'Clique « Charger l’extension non empaquetée » et choisis le dossier extension-jam, celui où se trouve manifest.json.' }),
       el('li', { textContent: 'Reviens ici : la suite se lance toute seule.' })),
     copyButton('Copier chrome://extensions', 'chrome://extensions', 'Adresse copiée, colle-la dans un nouvel onglet.'));
 }
@@ -234,7 +234,8 @@ document.addEventListener('click', (e) => {
   if (engine() && !viaExtension && me()?.status === 'gesture' && !e.target.closest('#fix, #leave')) rejoin();
 });
 
-let gameEnabled = store.get('jam-game') === 'on';
+// Allumé d'office : il ne sert que si la page est cachée, là où la musique s'arrêterait.
+let gameEnabled = store.get('jam-game') !== 'off';
 const gameAvailable = () => document.documentElement.dataset.jamAudio === '1';
 function showGameOption() {
   $('game').hidden = !gameAvailable();
@@ -242,8 +243,31 @@ function showGameOption() {
   $('game-toggle').ariaPressed = String(gameEnabled);
   $('game-toggle').textContent = gameEnabled ? 'Mode jeu activé' : 'Activer le mode jeu';
   $('game-note').textContent = gameEnabled
-    ? 'Dès le prochain titre, l’extension prend le relais si cet onglet est masqué. Garde-le ouvert.'
-    : 'Expérimental. Enchaîne les titres en arrière-plan, sans fenêtre par-dessus le jeu.';
+    ? 'Tu peux lancer ton jeu, la musique continue derrière. Laisse juste cet onglet ouvert.'
+    : 'La musique s’arrêtera entre deux titres si ton jeu cache cette page.';
+  if (!gameAvailable()) showGameSteps();
+}
+const ZIP = { href: '/jam-apple-music.zip', download: 'extension-jam.zip' };
+function showGameSteps() {
+  if (!/Chrome\//.test(navigator.userAgent)) {
+    return help('game-steps', el('p', { textContent: 'Le mode jeu marche avec Chrome, Edge ou Brave. Ouvre ce jam là-bas :' }),
+      copyButton('Copier le lien du jam', `${location.origin}/j/${code}`, 'Lien copié.'));
+  }
+  const old = hasExtension();
+  const failed = tab.get().installed; // « C'est installé », mais l'extension ne répond pas
+  if (failed) { tab.set({ ...tab.get(), installed: undefined }); $('game-help').open = true; }
+  const step = (...kids) => el('li', {}, ...kids);
+  help('game-steps',
+    failed ? el('p', { className: 'warn', role: 'alert', textContent: old ? 'L’ancienne version de l’extension est encore active. Reprends l’étape 3.' : 'L’extension ne répond pas. Vérifie qu’elle apparaît bien dans chrome://extensions, puis reprends l’étape 3.' }) : '',
+    el('p', { textContent: old ? 'Ton extension Jam est trop ancienne pour le mode jeu. Pour la mettre à jour :' : 'Sans lui, la musique s’arrête entre deux titres quand ton jeu cache cette page. À faire une seule fois :' }),
+    el('ol', {},
+      step(el('a', { ...ZIP, textContent: 'Télécharge l’extension Jam' }), '. Dans tes téléchargements, clic droit sur le fichier, puis « Extraire tout ». Sur Mac, double-clic.'),
+      step('Ouvre un nouvel onglet, colle l’adresse ', el('code', { textContent: 'chrome://extensions' }), old ? ' et clique « Supprimer » sous l’ancienne extension Jam.' : ' et active « Mode développeur » en haut à droite.'),
+      step('Clique « Charger l’extension non empaquetée » et choisis le dossier extension-jam que tu viens d’extraire. Ne l’efface pas ensuite : Chrome s’en sert.'),
+      step('Reviens ici et clique « C’est installé ».')),
+    el('div', { className: 'row' },
+      copyButton('Copier chrome://extensions', 'chrome://extensions', 'Adresse copiée, colle-la dans un nouvel onglet.'),
+      el('button', { className: 'primary', textContent: 'C’est installé', onclick: () => { tab.set({ ...tab.get(), installed: true }); location.reload(); } })));
 }
 $('game-toggle').onclick = () => {
   gameEnabled = !gameEnabled;
@@ -263,7 +287,7 @@ function useFree() {
   choosing = false;
   waitingForExtension = false;
   help('setup-help');
-  tab.set({ code, service: 'free' });
+  tab.set({ ...tab.get(), code, service: 'free' });
   viaExtension = false;
   $('free').hidden = false;
   showGameOption();
@@ -811,7 +835,7 @@ async function browse(next, offset = 0) {
 }
 function updateHelp() {
   note('Ton extension est une ancienne version. Télécharge la nouvelle, remplace les fichiers de ton dossier, puis clique la flèche ronde de l’extension dans chrome://extensions et recharge cette page.');
-  $('results').replaceChildren(el('li', { className: 'single' }, el('a', { href: '/jam-apple-music.zip', download: 'jam-apple-music.zip', textContent: 'Télécharger la nouvelle version' })));
+  $('results').replaceChildren(el('li', { className: 'single' }, el('a', { ...ZIP, textContent: 'Télécharger la nouvelle version' })));
 }
 for (const b of $('shelves').children) b.onclick = () => browse({ kind: b.dataset.kind });
 $('back').onclick = () => {
@@ -865,7 +889,7 @@ function enter(c, service = null) {
   else if (config.flash?.spotify === code) look('spotify');
   // « Spotify gratuit » survit à un rechargement et au passage par la connexion Spotify.
   const before = tab.get();
-  tab.set({ code, service: service ?? (before.code === code && before.service === 'free' ? 'free' : null) });
+  tab.set({ code, service: service ?? (before.code === code && before.service === 'free' ? 'free' : null), installed: before.installed });
   history.replaceState(null, '', `/j/${code}`);
   $('home').hidden = true;
   $('room').hidden = false;

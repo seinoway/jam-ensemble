@@ -8,7 +8,7 @@ const puppeteer = createRequire(import.meta.url)('puppeteer-core');
 export async function gameTest({ chromium, code, host, add, songs, until }) {
   const browser = await puppeteer.launch({
     executablePath: chromium.executablePath(),
-    enableExtensions: [fileURLToPath(new URL('../extension', import.meta.url))],
+    enableExtensions: true,
     // Sortie simulée. La sourdine par défaut fait fermer le document après 30 s.
     args: ['--disable-audio-output'],
     ignoreDefaultArgs: ['--mute-audio', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
@@ -21,9 +21,21 @@ export async function gameTest({ chromium, code, host, add, songs, until }) {
     await p.waitForSelector('#home-free', { visible: true });
     await p.type('#name', 'Lou');
     await p.click('#home-free');
+    // Parcours d'une personne qui n'a rien installé.
+    const installed = () => p.evaluate(() => [...document.querySelectorAll('#game-steps button')].find((x) => x.textContent === 'C’est installé').click());
+    await p.click('#game-help summary');
+    await p.waitForSelector('#game-steps a[download="extension-jam.zip"]', { visible: true });
+    await Promise.all([p.waitForNavigation(), installed()]);
+    await p.waitForSelector('#fix', { visible: true });
+    await p.click('#fix');
+    await p.waitForSelector('#game-steps [role=alert]', { visible: true }); // cliqué trop tôt : on le lui dit
+    await browser.installExtension(fileURLToPath(new URL('../extension', import.meta.url)));
+    await Promise.all([p.waitForNavigation(), installed()]);
+    await p.waitForSelector('#fix', { visible: true });
+    await p.click('#fix');
     await p.waitForSelector('#game-toggle', { visible: true });
-    assert.equal(await p.$eval('#game-toggle', (e) => e.ariaPressed), 'false');
-    await p.click('#game-toggle');
+    console.log('Installation pas à pas validée.');
+    assert.equal(await p.$eval('#game-toggle', (e) => e.ariaPressed), 'true', 'allumé d’office');
     await until('premier extrait visible', () => p.evaluate(() => [...document.querySelectorAll('#people li.on')].some((e) => e.textContent.includes('Lou (toi)'))));
     await p.evaluate(() => {
       window.visibilities = [];
