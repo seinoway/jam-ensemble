@@ -8,15 +8,17 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
-const { SHOTS, VRAI } = process.env;
+const { SHOTS, VRAI, JEU } = process.env;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn, ms = 15000) => {
   const end = Date.now() + ms;
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`Délai dépassé : ${what}`); await wait(100); }
 };
 const SONGS = [['0DiWol3AO6WpXZgp0goxAV', 'One More Time'], ['2VEZx7NWsZ1D0eJ4uv5Fym', 'Digital Love']];
+if (JEU) SONGS.push(['2Foc5Q5nqNiosCNqttzHof', 'Get Lucky', 'Random Access Memories'], ['0VjIjW4GlUZAMYd2vXMi3b', 'Blinding Lights', 'After Hours', 'The Weeknd']);
 const ALBUM = 'a'.repeat(22);
-const item = ([id, name]) => ({ uri: `spotify:track:${id}`, name, artists: [{ name: 'Daft Punk' }], album: { name: 'Discovery', images: [] }, duration_ms: 300000, explicit: false, external_ids: { isrc: `X${id}` } });
+// En mode jeu, le faux participant suit des titres à l'échelle des extraits.
+const item = ([id, name, album = 'Discovery', artist = 'Daft Punk']) => ({ uri: `spotify:track:${id}`, name, artists: [{ name: artist }], album: { name: album, images: [] }, duration_ms: JEU ? 16000 : 300000, explicit: false, external_ids: { isrc: `X${id}` } });
 
 // Lina a Premium ; le compte « Gratis » est refusé par Spotify quand on veut le piloter.
 const lina = { playing: false, pos: 0, at: 0, uri: null };
@@ -85,13 +87,17 @@ try {
   await a.fill('#name', 'Lina'); await a.click('#home-spotify');
   const code = (await until('code', () => a.textContent('#room-code'))).replace('-', '');
   const add = async (p, q) => { await p.fill('#q', q); await p.click('#results li button'); await until('ajout', async () => !(await p.$('#results li'))); };
-  await add(a, 'One More'); await add(a, 'Digital');
+  await add(a, 'One More'); await add(a, JEU ? 'Get Lucky' : 'Digital');
 
   // Max a un compte gratuit : aucune connexion demandée, le lecteur s'affiche dans la page.
   const b = await open(`/j/${code}`);
   await b.fill('#name', 'Max'); await b.click('#home-free');
   await b.waitForSelector('#free:not([hidden])');
-  if (VRAI) {
+  if (JEU) {
+    const { gameTest } = await import('./jeu-spotify.mjs');
+    await gameTest({ chromium, code, host: a, add, songs: SONGS, until });
+    assert.deepEqual(errors, []);
+  } else if (VRAI) {
     await b.waitForSelector('#alert-text:has-text("extrait")', { timeout: 25000 });
     console.log('Vrai lecteur :', await b.textContent('#people'));
     await a.click('#skip'); await wait(9000);

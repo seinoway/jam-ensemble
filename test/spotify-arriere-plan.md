@@ -1,6 +1,31 @@
 # Spotify gratuit en arrière-plan
 
-## Utilisation dans Jam
+## Mode jeu et file mixte
+
+Ce mode est facultatif. Il faut le site et l’extension Jam 1.7 sur Chrome pour ordinateur. Les personnes qui utilisent Spotify gratuit gardent l’onglet du jam ouvert. Quand elles activent le mode jeu et masquent l’onglet, le prochain titre à charger passe par le document audio de l’extension. Le titre en cours garde son lecteur afin de ne pas interrompre la musique ou une publicité. Le site continue de recevoir les changements de la file en direct. Aucune playlist Spotify n’est créée ni modifiée.
+
+L’[API Offscreen de Chrome](https://developer.chrome.com/docs/extensions/reference/api/offscreen) fournit un document pour la lecture audio avec le motif `AUDIO_PLAYBACK`. Chrome le ferme après 30 secondes sans son. Jam en demande un nouveau à la reprise. Un seul onglet peut utiliser ce lecteur à la fois dans un profil. Le site envoie uniquement des commandes de lecture et les identifiants des morceaux ou albums au lecteur. L’extension ne capture aucun son. La fermeture de l’onglet déconnecte le lecteur.
+
+### Résultats sous Windows
+
+| Essai | Observation |
+|---|---|
+| Chrome 159, lecteur habituel, passage de *One More Time* à *Get Lucky* | Position bloquée à zéro jusqu’au retour sur l’onglet. |
+| Chrome for Testing 151, extension Jam, onglet masqué | *Get Lucky*, *Blinding Lights* et *Digital Love* ont chacun dépassé trois secondes sur le lecteur officiel. Les deux derniers titres ont été ajoutés après le changement d’onglet. Les deux premières transitions ont suivi l’horloge du groupe, la troisième a utilisé **Suivant**. |
+| Pause prolongée | Fermeture automatique du document audio, puis reprise sur le titre du groupe sans réafficher le jam. |
+| Publicités et titres entiers | Vérification avec des événements simulés uniquement. Aucune validation sur un compte Spotify gratuit connecté. |
+
+Ces tests utilisent les extraits Spotify dans un profil vierge, une sortie audio simulée et un participant Premium fictif dont les titres durent 16 secondes. Le compteur provient des événements du lecteur. Aucun son n’a été enregistré. La progression ne démontre ni l’audibilité sur le PC de l’utilisateur ni la lecture intégrale. Un changement d’onglet ne reproduit pas toutes les conditions d’un jeu en plein écran.
+
+### Vérification
+
+Avec Playwright, son navigateur Chromium et `puppeteer-core` disponibles pour Node, définir `JEU=1` et exécuter `node test/e2e-gratuit.mjs`. Le test ouvre un profil temporaire distinct et nécessite un accès à Spotify. Il vérifie la visibilité de l’onglet, l’identité et la progression des trois pistes, la reprise après une pause et le retour au lecteur habituel. Le test standard sans cette variable reste entièrement simulé.
+
+Pour un essai sur un vrai PC, se connecter d’abord à Spotify dans le même navigateur. Rejoindre depuis **Spotify gratuit**, activer le mode jeu, puis lancer un jeu une fois le premier morceau démarré. Demander à un autre participant d’ajouter deux titres d’albums différents. Vérifier que chacun dépasse 30 secondes, que les annonces passent en entier et que le bon morceau reprend après une pause d’une minute. Si le lecteur ne donne que des extraits, le mode jeu ne pourra pas transformer ces extraits en titres entiers.
+
+Avant une diffusion publique, vérifier les [conditions des widgets Spotify](https://developer.spotify.com/personal/documentation/embeds/terms), en particulier leurs exigences d’affichage. La prise en charge technique par Chrome ne constitue pas une validation par Spotify de cet usage en arrière-plan.
+
+## Utilisation dans Jam sans extension
 
 Dans une recherche Spotify, choisir **Tout ajouter** sur un album. Commencer à la première piste, attendre que le compteur avance, puis passer au jeu. Le lecteur officiel gère lui-même la transition. Jam vérifie le numéro de piste, l’album et l’identifiant du morceau en lecture avant de le conserver. Le suivi habituel corrige ensuite le décalage.
 

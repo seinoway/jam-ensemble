@@ -7,18 +7,67 @@ import { registerHooks } from 'node:module';
 registerHooks({ resolve: (id, ctx, next) => next(id === './sync-driver.js' && ctx.parentURL?.includes('/public/js/') ? new URL('../extension/sync-driver.js', import.meta.url).href : id, ctx) });
 const { FreeBackend } = await import('../public/js/spotify-free.js');
 
-function setup() {
+function setup(useBackground = () => false) {
   const calls = []; const on = {}; let time = 1e6;
   const player = { addListener: (n, f) => { on[n] = f; } };
   for (const n of ['play', 'pause', 'resume', 'seek', 'loadUri', 'destroy']) player[n] = (x) => { calls.push(x === undefined ? n : `${n} ${x}`); if (n === 'loadUri') setTimeout(() => on.ready()); };
   const box = { replaceChildren() {} }; const slot = { parentNode: { querySelector: () => null } };
   const api = { createController: (el, o, cb) => { calls.push(`create ${o.uri}`); cb(player); setTimeout(() => on.ready()); } };
   let hidden = false;
-  const backend = new FreeBackend(box, () => 0, { load: async () => ({ api, slot }), now: () => time, hidden: () => hidden });
+  let audio;
+  const makeBackground = () => {
+    calls.push('background');
+    audio = { ...player, destroy() { this.closed = true; calls.push('close'); } };
+    return audio;
+  };
+  const backend = new FreeBackend(box, () => 0, { load: async () => ({ api, slot }), now: () => time, hidden: () => hidden, useBackground, makeBackground });
   const say = (data) => on.playback_update({ data: { isPaused: false, isBuffering: false, ...data } });
-  return { backend, calls, say, pass: (ms) => { time += ms; }, hide: (value) => { hidden = value; } };
+  return { backend, calls, say, pass: (ms) => { time += ms; }, hide: (value) => { hidden = value; },
+    expire: () => { audio.closed = true; on.closed('closed'); } };
 }
 const track = (n) => ({ durationMs: 200000, spotify: { uri: `spotify:track:${n}` } });
+
+test('mode jeu : un seul lecteur pour les titres ajoutés, puis retour au lecteur visible', async () => {
+  const { backend, calls, hide, say } = setup(() => true);
+  await backend.start(track('A'), 0);
+  hide(true);
+  await backend.start(track('B'), 0);
+  say({ playingURI: 'spotify:track:B', position: 1000, duration: 200000 });
+  await backend.start(track('C'), 0);
+  hide(false);
+  await backend.start(track('D'), 0);
+  assert.deepEqual(calls, ['create spotify:track:A', 'play', 'destroy', 'background', 'loadUri spotify:track:B', 'play',
+    'loadUri spotify:track:C', 'play', 'close', 'create spotify:track:D', 'play']);
+});
+
+test('mode jeu : basculer dans les deux sens attend la fin de la pub', async () => {
+  const { backend, calls, hide, say } = setup(() => true);
+  await backend.start(track('A'), 0);
+  for (const [hidden, before, after] of [[true, 'A', 'B'], [false, 'B', 'C']]) {
+    hide(hidden);
+    say({ playingURI: 'spotify:ad:x', duration: 30000, position: 3000 });
+    calls.length = 0;
+    await assert.rejects(backend.prepare(track(after)), { code: 'ad' });
+    await backend.seek(8000);
+    assert.deepEqual(calls, []);
+    say({ playingURI: 'spotify:track:' + before, duration: 200000, position: 1500 });
+    await backend.start(track(after), 0);
+    assert.equal(calls.at(-1), 'play');
+  }
+});
+
+test('mode jeu : recréer le lecteur après une longue pause sans rejouer un extrait en boucle', async () => {
+  const { backend, hide, expire, say, calls } = setup(() => true);
+  hide(true);
+  await backend.start(track('A'), 0);
+  await backend.pause();
+  expire();
+  await backend.start(track('A'), 0);
+  assert.equal(calls.filter((c) => c === 'background').length, 2);
+  say({ playingURI: 'spotify:track:A', position: 800, duration: 15000 });
+  expire();
+  assert.equal((await backend.read()).held, 'preview');
+});
 
 test('départ, position et changement de titre', async () => {
   const { backend, calls, say, pass } = setup();

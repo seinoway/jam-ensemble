@@ -422,11 +422,13 @@ function protect(req, res) {
 
 // Page qui contient le lecteur officiel de Spotify (« Spotify gratuit »). Son script a besoin
 // d'« unsafe-eval » : on l'accorde ici seulement, et cette page ne peut rien envoyer ailleurs.
-function allowWidget(res) {
-  res.setHeader('x-frame-options', 'SAMEORIGIN');
+function allowWidget(res, extensionId = null) {
+  if (extensionId) res.removeHeader('x-frame-options'); // origine exacte dans frame-ancestors
+  else res.setHeader('x-frame-options', 'SAMEORIGIN');
   res.setHeader('content-security-policy', [
     "default-src 'none'", "script-src 'self' 'unsafe-eval' https://open.spotify.com/embed/iframe-api/ https://embed-cdn.spotifycdn.com/_next/static/",
-    "style-src 'self'", 'frame-src https://open.spotify.com/embed/', "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",
+    "style-src 'self'", 'frame-src https://open.spotify.com/embed/', "base-uri 'none'", "form-action 'none'",
+    extensionId ? `frame-ancestors chrome-extension://${extensionId}` : "frame-ancestors 'self'",
   ].join('; '));
 }
 
@@ -519,6 +521,8 @@ async function handle(req, res) {
   if (path === '/' || /^\/j\/[A-Za-z0-9-]{1,14}$/.test(path)) return file(res, join(ROOT, 'public/index.html'));
   if (path === '/aide-spotify' || path === '/extension-spotify') return file(res, join(ROOT, `public${path}.html`));
   if (path === '/lecteur-spotify') { allowWidget(res); return file(res, join(ROOT, 'public/lecteur-spotify.html')); }
+  const game = /^\/lecteur-spotify-jeu\/([a-p]{32})$/.exec(path);
+  if (game) { allowWidget(res, game[1]); return file(res, join(ROOT, 'public/lecteur-spotify.html')); }
   if (path === '/jam-apple-music.zip') {
     const zip = await extensionZip(join(ROOT, 'extension'), base);
     res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="jam-apple-music.zip"', 'cache-control': 'no-cache' });

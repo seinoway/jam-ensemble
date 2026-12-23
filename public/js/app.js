@@ -220,7 +220,24 @@ document.addEventListener('visibilitychange', () => {
   if (waitingForExtension && !document.hidden) location.reload();
 });
 
-// Compte Spotify gratuit : le son sort du lecteur officiel, dans cette page. L'appel
+let gameEnabled = store.get('jam-game') === 'on';
+const gameAvailable = () => document.documentElement.dataset.jamAudio === '1';
+function showGameOption() {
+  $('game').hidden = !gameAvailable();
+  $('game-help').hidden = gameAvailable();
+  $('game-toggle').ariaPressed = String(gameEnabled);
+  $('game-toggle').textContent = gameEnabled ? 'Mode jeu activé' : 'Activer le mode jeu';
+  $('game-note').textContent = gameEnabled
+    ? 'Dès le prochain titre, l’extension prend le relais si cet onglet est masqué. Garde-le ouvert.'
+    : 'Expérimental. Enchaîne les titres en arrière-plan, sans fenêtre par-dessus le jeu.';
+}
+$('game-toggle').onclick = () => {
+  gameEnabled = !gameEnabled;
+  store.set('jam-game', gameEnabled ? 'on' : 'off');
+  showGameOption();
+};
+
+// Compte Spotify gratuit : le son sort du lecteur officiel. L'appel
 // vient d'un clic, sans quoi le navigateur refuserait de lancer le son.
 function useFree() {
   if (matchMedia('(pointer: coarse) and (hover: none)').matches) {
@@ -235,8 +252,10 @@ function useFree() {
   tab.set({ code, service: 'free' });
   viaExtension = false;
   $('free').hidden = false;
+  showGameOption();
   free = createFreeDriver({
     box: $('free-box'),
+    useBackground: () => gameEnabled && gameAvailable(),
     clockOffset: () => clock.offset,
     onStatus: (s) => { lastStatus = { type: 'status', ...s }; send(lastStatus); },
   });
@@ -323,7 +342,7 @@ function fixFor(m) {
   if (m.status === 'no-device') return ['Ouvrir Spotify', () => window.open(state.target.track?.spotify?.url ?? 'https://open.spotify.com', '_blank', 'noopener')];
   if (['no-tab', 'signed-out', 'restricted'].includes(m.status)) return ['Ouvrir Apple Music', () => extensionCommand('open')];
   if (m.status === 'gesture') return ['Activer le son', async () => { if (viaExtension) { await extensionCommand('open'); toast('Appuie une fois sur lecture dans l’onglet Apple Music.'); } rejoin(); }];
-  if (m.status === 'error') return ['Réessayer', rejoin];
+  if (m.status === 'error' || m.status === 'audio-closed') return ['Réessayer', rejoin];
   // Page rechargée : le navigateur exige un clic pour relancer le son.
   if (m.service === 'apple' && !apple) return ['Écouter ici', useApple];
   return null;

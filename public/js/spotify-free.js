@@ -3,6 +3,7 @@
 // sans jamais les couper, puis on remet la personne au même endroit que les autres.
 import { SyncDriver, SyncError } from './sync-driver.js';
 import { steadyTimeout } from './timer.js';
+import { backgroundPlayer } from './spotify-background.js';
 
 const SHORT_MS = 65000; // une pub ou un extrait dure moins que ça
 const wait = (ms) => new Promise((r) => steadyTimeout(r, ms));
@@ -36,13 +37,19 @@ export class FreeBackend {
   #waiting = false;
   #album = null;
   #continuing = false;
+  #useBackground; #makeBackground; #background = false;
 
-  constructor(box, clockOffset, { load = openWidget, now = Date.now, hidden = () => document.hidden } = {}) {
+  constructor(box, clockOffset, {
+    load = openWidget, now = Date.now, hidden = () => document.hidden,
+    useBackground = () => false, makeBackground = backgroundPlayer,
+  } = {}) {
     this.#box = box;
     this.#offset = clockOffset;
     this.#load = load;
     this.#now = now;
     this.#hidden = hidden;
+    this.#useBackground = useBackground;
+    this.#makeBackground = makeBackground;
   }
 
   #onUpdate({ playingURI: uri = '', isPaused, isBuffering, duration = 0, position = 0 }) {
@@ -88,9 +95,9 @@ export class FreeBackend {
 
   async prepare(track) {
     const { uri, albumUri, albumIndex } = track.spotify;
-    if (this.#track?.spotify.uri === uri && this.#ready) return this.#ready;
+    if (this.#track?.spotify.uri === uri && this.#ready && !this.#player?.closed) return this.#ready;
     this.#respectAd();
-    this.#continuing = Boolean(this.#album) && await this.#continued(track);
+    this.#continuing = Boolean(this.#album) && !this.#player?.closed && await this.#continued(track);
     this.#respectAd();
     this.#track = track;
     if (this.#continuing) return;
@@ -102,20 +109,46 @@ export class FreeBackend {
     this.#album = album;
     const ready = this.#open(album || this.#track.spotify.uri);
     this.#ready = ready;
-    try { await ready; } catch (e) { if (this.#ready === ready) this.#ready = this.#track = this.#album = null; throw e; }
+    try { await ready; } catch (e) {
+      if (this.#ready === ready) {
+        this.#ready = this.#track = this.#album = null;
+        if (this.#background) { this.#player?.destroy(); this.#player = null; }
+      }
+      throw e;
+    }
   }
 
   async #open(uri) {
+    // Changer de lecteur uniquement au chargement d'un titre, jamais pendant
+    // la lecture ou une publicité. Chrome peut le fermer pendant une pause.
+    const background = this.#useBackground() && this.#hidden();
+    if (this.#background !== background || this.#player?.closed) {
+      this.#player?.destroy();
+      this.#player = null;
+      this.#box.replaceChildren();
+      this.#background = background;
+    }
     let opened = null;
-    if (!this.#player) opened = await this.#load(this.#box);
-    const ready = new Promise((resolve) => { this.onReady = resolve; });
+    if (!this.#player && !background) opened = await this.#load(this.#box);
+    const ready = new Promise((resolve, reject) => { this.onReady = resolve; this.onError = reject; });
+    const attach = (player) => {
+      this.#player = player;
+      player.addListener('ready', () => { if (this.#player === player) this.onReady?.(); });
+      player.addListener('playback_update', (e) => { if (this.#player === player) this.#onUpdate(e.data); });
+    };
+    if (!this.#player && background) {
+      const player = this.#makeBackground(this.#box);
+      attach(player);
+      player.addListener('closed', (reason) => {
+        if (this.#player !== player) return;
+        this.onError?.(new SyncError('error', reason === 'busy' ? 'Un autre onglet utilise déjà le mode jeu.' : 'Le lecteur en arrière-plan ne répond pas. Reviens sur le jam.'));
+      });
+    }
     if (!opened) this.#player.loadUri(uri);
     else {
       const root = opened.slot.parentNode;
       await new Promise((resolve) => opened.api.createController(opened.slot, { uri, width: '100%', height: 152 }, (player) => {
-        this.#player = player;
-        player.addListener('ready', () => this.onReady?.());
-        player.addListener('playback_update', (e) => this.#onUpdate(e.data));
+        attach(player);
         resolve();
       }));
       // Sinon le navigateur attendrait que le lecteur soit à l'écran pour changer de titre.
@@ -166,6 +199,7 @@ export class FreeBackend {
     const l = this.#last;
     const at = now + this.#offset();
     if (this.#held) return { held: this.#held, at };
+    if (this.#player?.closed) throw new SyncError('audio-closed', 'Le lecteur en arrière-plan s’est fermé.');
     const age = l ? now - l.at : 0;
     const ended = Boolean(l?.duration) && l.position >= l.duration;
     const playing = Boolean(l) && !l.isPaused;
@@ -199,8 +233,8 @@ export class FreeBackend {
   }
 }
 
-export function createFreeDriver({ box, clockOffset, onStatus }) {
-  const backend = new FreeBackend(box, clockOffset);
+export function createFreeDriver({ box, clockOffset, onStatus, useBackground }) {
+  const backend = new FreeBackend(box, clockOffset, { useBackground });
   const driver = new SyncDriver({
     service: 'spotify', backend, onStatus, setTimer: steadyTimeout,
     now: () => Date.now() + clockOffset(),

@@ -128,6 +128,22 @@ test('page du lecteur Spotify : isolée, et affichable seulement par notre site'
   const csp = (await get('/lecteur-spotify')).headers.get('content-security-policy');
   assert.match(csp, /default-src 'none'/); assert.match(csp, /frame-ancestors 'self'/); assert.ok(!/connect-src/.test(csp));
 });
+test('mode jeu : seul le cadre dédié accepte une origine d’extension précise', async () => {
+  const id = 'a'.repeat(32);
+  const route = '/lecteur-spotify-jeu/';
+  const frame = await get(route + id);
+  assert.equal(frame.status, 200);
+  const policy = frame.headers.get('content-security-policy');
+  assert.equal(policy.split('; ').find((r) => r.startsWith('frame-ancestors')), 'frame-ancestors chrome-extension://' + id);
+  assert.match(policy, /default-src 'none'/);
+  assert.match(policy, /frame-src https:\/\/open\.spotify\.com\/embed\//);
+  assert.ok(!frame.headers.has('set-cookie'));
+  for (const other of [id.slice(1), 'z'.repeat(32), id + '.example', id + '%20example']) {
+    const r = await get(route + other);
+    assert.equal(r.status, 404);
+    assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  }
+});
 test('Spotify gratuit : sans compte, et seul l’onglet déclaré donne son état', async () => {
   const cookie = await newCookie(); const code = await newRoom(cookie); const ws = await join(cookie, code);
   const mine = () => ws.msgs.filter((m) => m.type === 'state').at(-1).members[0];
@@ -252,7 +268,7 @@ test('quitter pendant une reconnexion Spotify ne laisse aucun lecteur actif', as
 test('l’extension téléchargée ne marche que pour ce site', async () => {
   const zip = Buffer.from(await (await get('/jam-apple-music.zip')).arrayBuffer()).toString('latin1');
   assert.match(zip, /"matches": \[\s*"http:\/\/127\.0\.0\.1\/\*"\s*\]/);
-  for (const f of ['manifest.json', 'background.js', 'page.js', 'apple-command.js', 'popup.html', 'popup.js', 'verdict.js', 'jam.js', 'apple-driver.js', 'sync-driver.js']) assert.ok(zip.includes(f));
+  for (const f of ['manifest.json', 'background.js', 'page.js', 'audio.html', 'audio.js', 'apple-command.js', 'popup.html', 'popup.js', 'verdict.js', 'jam.js', 'apple-driver.js', 'sync-driver.js']) assert.ok(zip.includes(f));
 });
 test('connexion de l’extension : jamais avec le cookie du site, ni depuis une page', async () => {
   const cookie = await newCookie(); const code = await newRoom(cookie); const owner = await join(cookie, code);
