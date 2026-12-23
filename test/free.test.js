@@ -213,3 +213,47 @@ test('album : la fermeture pendant l’enchaînement ne recrée pas le lecteur',
   await assert.rejects(change, /fermé/);
   assert.equal(calls.at(-1), 'destroy');
 });
+test('lecteur sans nouvelles depuis longtemps : rouvert', async () => {
+  const { backend, calls, say, pass } = setup();
+  await backend.prepare(track('A')); await backend.start(track('A'), 0);
+  say({ playingURI: 'spotify:track:A', duration: 200000, position: 4000 });
+  pass(61000); await assert.rejects(backend.read(), { code: 'stalled' });
+  await backend.prepare(track('A'));
+  assert.deepEqual(calls, ['create spotify:track:A', 'play', 'destroy', 'create spotify:track:A']);
+});
+
+// Mode jeu : lecteur tenu par l'extension, qui peut se fermer à tout moment.
+function game() {
+  let time = 1e6; let opened = 0; let on; let player;
+  const backend = new FreeBackend({ replaceChildren() {} }, () => 0, { now: () => time, hidden: () => true, useBackground: () => true, makeBackground: () => {
+    opened++;
+    const events = on = {};
+    player = { closed: false, addListener: (n, f) => { events[n] = f; }, loadUri: () => setTimeout(() => events.ready()), destroy() { this.closed = true; } };
+    for (const n of ['play', 'pause', 'resume', 'seek']) player[n] = () => {};
+    return player;
+  } });
+  const say = (data) => on.playback_update({ data: { isPaused: false, isBuffering: false, ...data } });
+  return { backend, say, pass: (ms) => { time += ms; }, close: () => { player.closed = true; on.closed('closed'); }, opened: () => opened };
+}
+test('mode jeu : lecteur fermé pendant une pub ou un extrait, on repart au titre suivant', async () => {
+  for (const data of [{ playingURI: 'spotify:ad:x', duration: 30000 }, { playingURI: 'spotify:track:A', duration: 15000 }]) {
+    const { backend, say, close, opened } = game();
+    await backend.prepare(track('A')); await backend.start(track('A'), 0);
+    say({ ...data, position: 2000 }); close();
+    if (data.duration === 30000) await assert.rejects(backend.read(), { code: 'audio-closed' });
+    else assert.equal((await backend.read()).held, 'preview', 'pas d’extrait en boucle');
+    await backend.prepare(track('B')); assert.equal(opened(), 2);
+  }
+});
+test('pub sans plus de nouvelles : attendue jusqu’à sa fin et au-delà, puis lecteur rouvert', async () => {
+  for (const next of ['read', 'prepare']) {
+    const { backend, say, pass, opened } = game();
+    await backend.prepare(track('A')); await backend.start(track('A'), 0);
+    say({ playingURI: 'spotify:ad:x', duration: 30000, position: 2000 });
+    pass(80000); assert.equal((await backend.read()).held, 'ad');
+    await assert.rejects(backend.prepare(track('B')), { code: 'ad' }); assert.equal(opened(), 1);
+    pass(10000);
+    if (next === 'read') await assert.rejects(backend.read(), { code: 'stalled' });
+    await backend.prepare(track('B')); assert.equal(opened(), 2);
+  }
+});

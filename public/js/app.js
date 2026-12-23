@@ -220,6 +220,20 @@ document.addEventListener('visibilitychange', () => {
   if (waitingForExtension && !document.hidden) location.reload();
 });
 
+// Tant que la musique sort de cet onglet, on demande au navigateur de ne pas l'endormir :
+// un onglet qui tient un verrou n'est pas mis en veille.
+let letSleep = null;
+function keepAwake(on) {
+  if (on === Boolean(letSleep)) return;
+  if (!on) { letSleep(); letSleep = null; return; }
+  const held = new Promise((resolve) => { letSleep = resolve; });
+  navigator.locks?.request('jam-en-cours', { mode: 'shared' }, () => held).catch(() => {});
+}
+// Le navigateur attend un clic : n'importe où dans la page convient.
+document.addEventListener('click', (e) => {
+  if (engine() && !viaExtension && me()?.status === 'gesture' && !e.target.closest('#fix, #leave')) rejoin();
+});
+
 let gameEnabled = store.get('jam-game') === 'on';
 const gameAvailable = () => document.documentElement.dataset.jamAudio === '1';
 function showGameOption() {
@@ -259,6 +273,7 @@ function useFree() {
     clockOffset: () => clock.offset,
     onStatus: (s) => { lastStatus = { type: 'status', ...s }; send(lastStatus); },
   });
+  keepAwake(true);
   free.setOffset(me()?.offsetMs ?? 0);
   claimFree();
   if (state) free.setTarget(state.target);
@@ -292,12 +307,14 @@ function startApple(ext) {
     clockOffset: () => clock.offset,
     onStatus: (s) => { lastStatus = { type: 'status', ...s }; send(lastStatus); },
   });
+  keepAwake(true);
   apple.setOffset(me()?.offsetMs ?? 0);
   if (state) apple.setTarget(state.target);
 }
 function stopLocal() {
   engine()?.stop();
   apple = free = null;
+  keepAwake(false);
   $('free').hidden = true;
   lastStatus = null;
 }
@@ -320,6 +337,7 @@ const RESTRICTED = 'Le site d’Apple Music bloque les titres explicites, même 
 // Une extension d'avant la 1.3.1 ne sait pas reconnaître ce blocage : on le propose.
 const noAccount = (m) => m.free && m.status === 'unavailable' && !state.target.track?.missing?.includes('spotify');
 const alertFor = (m) => (m.status === 'restricted' ? RESTRICTED
+  : m.free && m.status === 'gesture' ? 'Le navigateur bloque le son. Clique sur « Activer le son ». Si rien ne vient, appuie sur lecture dans le lecteur Spotify de cette page.'
   : noAccount(m) ? 'Pour retrouver ce titre sur Spotify, une personne du jam doit connecter son compte Spotify. Un compte gratuit suffit.'
   : m.status === 'error' && m.service === 'apple' && state.target.track?.explicit ? `La lecture n’a pas démarré. Si Apple Music parle de restriction : ${RESTRICTED}`
     : ALERTS[m.status] ?? m.message ?? '');
@@ -342,7 +360,7 @@ function fixFor(m) {
   if (m.status === 'no-device') return ['Ouvrir Spotify', () => window.open(state.target.track?.spotify?.url ?? 'https://open.spotify.com', '_blank', 'noopener')];
   if (['no-tab', 'signed-out', 'restricted'].includes(m.status)) return ['Ouvrir Apple Music', () => extensionCommand('open')];
   if (m.status === 'gesture') return ['Activer le son', async () => { if (viaExtension) { await extensionCommand('open'); toast('Appuie une fois sur lecture dans l’onglet Apple Music.'); } rejoin(); }];
-  if (m.status === 'error' || m.status === 'audio-closed') return ['Réessayer', rejoin];
+  if (['error', 'audio-closed', 'stalled'].includes(m.status)) return ['Réessayer', rejoin];
   // Page rechargée : le navigateur exige un clic pour relancer le son.
   if (m.service === 'apple' && !apple) return ['Écouter ici', useApple];
   return null;
@@ -888,7 +906,9 @@ async function start() {
   code = /^\/j\/([A-Za-z0-9-]+)$/.exec(location.pathname)?.[1]?.replace(/-/g, '').toUpperCase() ?? null;
   const before = tab.get();
   if (code && config.flash?.spotify === code) return enter(code);
-  if (code && before.code === code) return enter(code, before.service === 'apple' ? 'apple' : null);
+  // Le navigateur avait fermé l'onglet pour libérer de la mémoire : on reprend où on en était.
+  const revived = document.wasDiscarded && before.service === 'free' ? 'free' : null;
+  if (code && before.code === code) return enter(code, before.service === 'apple' ? 'apple' : revived);
   showHome();
 }
 

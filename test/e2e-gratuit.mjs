@@ -135,6 +135,15 @@ try {
     await b.evaluate(() => { const w = window.lecteur; w.pos = w.position(); w.playing = false; w.on.playback_update({ data: { playingURI: w.uri, isPaused: true, isBuffering: false, duration: 300000, position: w.pos } }); });
     await b.click('#fix:has-text("Rejoindre le groupe")'); await together('Max revient'); assert.ok(lina.playing);
 
+    // L'onglet demande à rester éveillé. S'il est endormi quand même, il se recale au réveil.
+    assert.equal(await b.evaluate(async () => (await navigator.locks.query()).held.length), 1);
+    const cdp = await b.context().newCDPSession(b);
+    await b.evaluate(() => { const w = window.lecteur; w.log.length = 0; });
+    await cdp.send('Debugger.enable'); await cdp.send('Debugger.pause'); await wait(9000); // plus rien ne tourne dans la page
+    await cdp.send('Debugger.resume'); await cdp.detach();
+    await b.evaluate(() => { const w = window.lecteur; w.pos = w.position() - 9000; w.playing = false; w.on.playback_update({ data: { playingURI: w.uri, isPaused: true, isBuffering: false, duration: 300000, position: w.pos } }); });
+    await together('recalé au réveil', 10000); console.log('Après la mise en veille : écart', await gap(), 'ms');
+
     // Page rechargée : un clic suffit pour réécouter. Quitter arrête le lecteur.
     await b.reload(); await b.click('#fix:has-text("Écouter ici")'); await together('après rechargement');
 

@@ -45,7 +45,7 @@ export class SyncDriver {
     this.#now = now;
     this.#setTimer = setTimer;
     this.#onStatus = onStatus;
-    this.#opts = { toleranceMs: 600, settleMs: 2000, pollMs: 6000, retryMs: 4000, latencyMs: 500, ...opts };
+    this.#opts = { toleranceMs: 600, settleMs: 2000, pollMs: 6000, retryMs: 4000, latencyMs: 500, sleptMs: 5000, ...opts };
     this.startLatency = this.#opts.latencyMs;
     this.seekLatency = this.#opts.latencyMs;
     this.offsetMs = 0;
@@ -174,13 +174,16 @@ export class SyncDriver {
     let steady = 0; // mesures correctes de suite
     let before = null; // décalage qui a motivé le dernier saut
     let useless = 0; // sauts restés sans effet
+    let wokeAt = -Infinity; // réveil d'une mise en veille
     let lastCommand = 'start';
     let wait = o.settleMs;
     this.#corrections = 0;
 
     while (live()) {
+      const asleepAt = this.#now();
       await this.#sleep(wait);
       if (!live()) return;
+      if (this.#now() - asleepAt - wait > o.sleptMs) { wokeAt = this.#now(); useless = this.#corrections = 0; before = null; }
       let r;
       try { r = await this.#backend.read(); } catch (e) {
         if (!passing(e)) throw e;
@@ -217,6 +220,17 @@ export class SyncDriver {
       if (r.buffering) { this.#onStatus({ status: 'starting' }); wait = 1000; continue; }
 
       if (!r.active || !r.playing || !r.sameTrack) {
+        // L'ordinateur ou l'onglet s'était endormi : c'est lui qui a coupé le son, pas la personne.
+        if (this.#now() - wokeAt < 15000) {
+          wokeAt = -Infinity;
+          confirmed = false;
+          misses = 0;
+          this.#onStatus({ status: 'starting' });
+          await this.#send(live, () => this.#backend.start(t.track, this.#aim(t, this.startLatency)));
+          lastCommand = null; // un réveil est lent : il n'apprend rien sur la latence
+          wait = o.settleMs;
+          continue;
+        }
         misses++;
         if (!confirmed) {
           if (misses >= 4) throw o.refused ?? new SyncError('error', 'La lecture n’a pas démarré.');

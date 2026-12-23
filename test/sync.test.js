@@ -127,3 +127,16 @@ test('pause refusée un instant : redemandée', async () => {
   driver.setTarget({ ...t, playing: false, position: 100 }); await wait(300);
   assert.equal(player.state.playing, false);
 });
+test('après une mise en veille, le titre repart au bon endroit sans passer pour une pause voulue', async () => {
+  const { player, driver, seen, last } = setup(20, { sleptMs: 200 });
+  const t = target(); driver.setTarget(t); await wait(500);
+  assert.equal(last().status, 'ok');
+  await player.pause(); player.calls.length = 0;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); // tout est figé
+  await wait(500);
+  assert.equal(player.calls[0], 'start');
+  assert.ok(!seen.some((s) => s.status === 'detached'));
+  assert.equal(last().status, 'ok');
+  assert.ok(Math.abs(player.pos() - (Date.now() - t.startedAt)) < 100);
+  await driver.stop();
+});

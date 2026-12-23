@@ -6,6 +6,8 @@ import { steadyTimeout } from './timer.js';
 import { backgroundPlayer } from './spotify-background.js';
 
 const SHORT_MS = 65000; // une pub ou un extrait dure moins que ça
+const LOAD_MS = 20000; // un ordinateur lent met du temps à ouvrir le lecteur
+const LOST_MS = 60000; // plus aucune nouvelle : le navigateur a arrêté le lecteur
 const wait = (ms) => new Promise((r) => steadyTimeout(r, ms));
 
 // Le lecteur vit dans sa propre page, /lecteur-spotify, affichée dans `box`.
@@ -14,8 +16,8 @@ async function openWidget(box) {
   const loaded = new Promise((resolve) => { frame.onload = resolve; });
   box.replaceChildren(frame);
   try {
-    await Promise.race([loaded, wait(9000)]);
-    const api = await Promise.race([frame.contentWindow.spotifyApi, wait(9000)]);
+    await Promise.race([loaded, wait(LOAD_MS)]);
+    const api = await Promise.race([frame.contentWindow.spotifyApi, wait(LOAD_MS)]);
     if (!api) throw new Error('délai');
     return { api, slot: frame.contentDocument.getElementById('slot') };
   } catch {
@@ -70,9 +72,21 @@ export class FreeBackend {
     }
   }
 
+  // Le lecteur donne des nouvelles chaque seconde. Bien après la fin prévue de la pub, ou
+  // une minute au milieu d'un titre, il est planté : il faudra le rouvrir.
+  #lost() {
+    const l = this.#last;
+    if (!l || l.isPaused || (!this.#moved && this.#held !== 'ad') || this.#held === 'preview') return false;
+    const left = Math.max(0, l.duration - l.position);
+    if (this.#held !== 'ad') return left > 0 && this.#now() - l.at > LOST_MS; // sinon : titre terminé
+    return this.#now() - l.at > LOST_MS + left;
+  }
+
   // Charger un autre titre couperait la pub : on refuse tant qu'elle passe.
   #respectAd() {
     if (this.#held !== 'ad') return;
+    if (this.#player?.closed) { this.#held = null; return; }
+    if (this.#lost()) { this.destroy(); return; }
     if (this.#last.isPaused) this.#player.resume();
     throw new SyncError('ad');
   }
@@ -155,7 +169,7 @@ export class FreeBackend {
       const frame = root.querySelector('iframe');
       if (frame) frame.loading = 'eager';
     }
-    await Promise.race([ready, wait(9000).then(() => { throw new SyncError('error', 'Le lecteur Spotify met trop de temps à répondre.'); })]);
+    await Promise.race([ready, wait(LOAD_MS).then(() => { throw new SyncError('error', 'Le lecteur Spotify met trop de temps à répondre.'); })]);
   }
 
   async start(track, positionMs) {
@@ -198,8 +212,14 @@ export class FreeBackend {
     const now = this.#now();
     const l = this.#last;
     const at = now + this.#offset();
+    // Avant tout : un lecteur fermé pendant une pub resterait « en pub » pour toujours.
+    // Après un extrait, en revanche, le rouvrir ne ferait que rejouer l'extrait.
+    if (this.#player?.closed && this.#held !== 'preview') throw new SyncError('audio-closed', 'Le lecteur en arrière-plan s’est fermé.');
+    if (this.#lost()) {
+      this.destroy();
+      throw new SyncError('stalled', 'Le lecteur Spotify s’est arrêté, on le relance.');
+    }
     if (this.#held) return { held: this.#held, at };
-    if (this.#player?.closed) throw new SyncError('audio-closed', 'Le lecteur en arrière-plan s’est fermé.');
     const age = l ? now - l.at : 0;
     const ended = Boolean(l?.duration) && l.position >= l.duration;
     const playing = Boolean(l) && !l.isPaused;
@@ -214,7 +234,8 @@ export class FreeBackend {
       if (!this.#moved) this.#playAt = now;
     }
     // Sans clic dans la page, le navigateur refuse le son : le lecteur ne démarre jamais.
-    const refused = !this.#moved && now - this.#playAt > 8000;
+    // Après un clic, c'est plutôt l'ordinateur qui est lent : on patiente davantage.
+    const refused = !this.#moved && now - this.#playAt > (globalThis.navigator?.userActivation?.hasBeenActive ? 20000 : 8000);
     return {
       active: true,
       playing: playing && !refused,
@@ -228,7 +249,8 @@ export class FreeBackend {
 
   destroy() {
     this.#player?.destroy();
-    this.#player = this.#track = this.#ready = this.#album = null;
+    this.#player = this.#track = this.#ready = this.#album = this.#last = this.#held = null;
+    this.#pauseAfterAd = false;
     this.#box.replaceChildren();
   }
 }
