@@ -246,6 +246,8 @@ export class SyncDriver {
         return;
       }
 
+      // Une fois le son revenu, respecter toute nouvelle pause personnelle.
+      wokeAt = -Infinity;
       confirmed = true;
       misses = 0;
       const drift = Math.round(r.positionMs - expected);

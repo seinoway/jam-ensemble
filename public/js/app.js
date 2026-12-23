@@ -246,6 +246,7 @@ function showGameOption() {
     ? 'Tu peux lancer ton jeu, la musique continue derrière. Laisse juste cet onglet ouvert.'
     : 'La musique s’arrêtera entre deux titres si ton jeu cache cette page.';
   if (!gameAvailable()) showGameSteps();
+  else if (tab.get().installed) tab.set({ ...tab.get(), installed: undefined });
 }
 const ZIP = { href: '/jam-apple-music.zip', download: 'extension-jam.zip' };
 function showGameSteps() {
@@ -259,12 +260,12 @@ function showGameSteps() {
   const step = (...kids) => el('li', {}, ...kids);
   help('game-steps',
     failed ? el('p', { className: 'warn', role: 'alert', textContent: old ? 'L’ancienne version de l’extension est encore active. Reprends l’étape 3.' : 'L’extension ne répond pas. Vérifie qu’elle apparaît bien dans chrome://extensions, puis reprends l’étape 3.' }) : '',
-    el('p', { textContent: old ? 'Ton extension Jam est trop ancienne pour le mode jeu. Pour la mettre à jour :' : 'Sans lui, la musique s’arrête entre deux titres quand ton jeu cache cette page. À faire une seule fois :' }),
+    el('p', { textContent: old ? 'Ton extension Jam est trop ancienne pour le mode jeu. Voici comment la mettre à jour.' : 'Tu peux déjà écouter sans extension. Pour enchaîner les morceaux pendant une partie, installe Jam une seule fois.' }),
     el('ol', {},
       step(el('a', { ...ZIP, textContent: 'Télécharge l’extension Jam' }), '. Dans tes téléchargements, clic droit sur le fichier, puis « Extraire tout ». Sur Mac, double-clic.'),
       step('Ouvre un nouvel onglet, colle l’adresse ', el('code', { textContent: 'chrome://extensions' }), old ? ' et clique « Supprimer » sous l’ancienne extension Jam.' : ' et active « Mode développeur » en haut à droite.'),
-      step('Clique « Charger l’extension non empaquetée » et choisis le dossier extension-jam que tu viens d’extraire. Ne l’efface pas ensuite : Chrome s’en sert.'),
-      step('Reviens ici et clique « C’est installé ».')),
+      step('Clique sur « Charger l’extension non empaquetée » et choisis le dossier extension-jam qui contient manifest.json. Garde ce dossier sur ton ordinateur.'),
+      step('Reviens ici et clique sur « C’est installé », puis sur « Écouter ici » après le rechargement. Laisse cet onglet ouvert.')),
     el('div', { className: 'row' },
       copyButton('Copier chrome://extensions', 'chrome://extensions', 'Adresse copiée, colle-la dans un nouvel onglet.'),
       el('button', { className: 'primary', textContent: 'C’est installé', onclick: () => { tab.set({ ...tab.get(), installed: true }); location.reload(); } })));
@@ -400,7 +401,13 @@ function renderMe(m) {
   const silent = (m?.service === 'apple' && !apple) || (m?.free && !free);
   $('alert').hidden = !m?.service || choosing || (CALM.includes(m.status) && !silent);
   if (!m?.service) { devicesFor = null; return; }
-  $('alert-text').textContent = silent ? 'Le son n’est pas lancé dans cet onglet.' : alertFor(m);
+  let prompt = 'Le son n’est pas lancé dans cet onglet.';
+  if (silent && m.free && tab.get().installed) {
+    prompt = gameAvailable()
+      ? 'Extension installée. Clique sur « Écouter ici » pour rejoindre la musique.'
+      : 'Extension compatible non détectée. Clique sur « Écouter ici » pour retrouver le guide et écouter sans mode jeu.';
+  }
+  $('alert-text').textContent = silent ? prompt : alertFor(m);
   const fix = fixFor(m);
   $('fix').hidden = !fix;
   $('add-current').hidden = m.status !== 'detached' || silent;
