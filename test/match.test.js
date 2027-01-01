@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bestMatch, coreTitle, score, versionTags, withoutRepeats } from '../lib/match.js';
+import { bestMatch, coreTitle, score, searchText, versionTags, withoutRepeats } from '../lib/match.js';
 import { parseLink } from '../lib/catalog.js';
 
 const t = (title, artist, s, extra) => ({ title, artist, durationMs: s * 1000, ...extra });
@@ -41,6 +41,17 @@ test('collectif crédité autrement : accepté seulement avec même album et dur
   const w = t('Bande organisée', 'Jul, SCH, Naps', 356, { album: '13 Organisé' });
   assert.ok(score(w, t('Bande organisée', '13 Organisé', 356, { album: '13 Organisé' })) >= 0.7);
   assert.equal(score(w, t('Bande Organisée', 'Sebastien Lewis', 356, { album: 'Single' })), 0);
+});
+test('les écritures non latines sont cherchées telles quelles', () => {
+  assert.equal(searchText(t('アイドル', 'YOASOBI', 213)), 'アイドル yoasobi');
+  assert.equal(searchText(t('봄날', '방탄소년단', 274)), '봄날 방탄소년단'.normalize('NFC'));
+  assert.equal(searchText(t('Élégie', 'Angèle', 200)), 'elegie angele');
+  assert.ok(score(t('ハハ', 'A', 200), t('パパ', 'A', 200)) < 0.7, 'deux mots différents');
+});
+test('artiste crédité dans le titre chez l’un, comme artiste chez l’autre', () => {
+  const w = t('Bande organisée', 'Jul, SCH, Naps', 356);
+  assert.ok(score(w, t('Bande organisée (feat. SCH, Kofs, JUL, Naps & Houari)', '13 Organisé', 356)) >= 0.7);
+  assert.equal(bestMatch(w, [t('Bande organisée (Remix) [feat. Autre]', 'X', 356), t('Bande organisée (feat. Autre)', 'X', 356)]), null);
 });
 test('recherche : un titre sorti en single et sur un album n’apparaît qu’une fois', () => {
   const s = (title, artist, seconds, more) => ({ title, artist, durationMs: seconds * 1000, explicit: false, ...more });

@@ -170,7 +170,13 @@ function appleRemote(room, preferred) {
   // Son propre navigateur, sinon celui du créateur du jam. Jamais celui d'un
   // autre membre, qui pourrait répondre n'importe quoi.
   const members = [...room.members.values()].filter((m) => m.appleSocket);
-  const m = members.find((x) => x.session === preferred) ?? members.find((x) => x.id === room.owner);
+  return askBrowser(members.find((x) => x.session === preferred) ?? members.find((x) => x.id === room.owner));
+}
+// Dernier recours pour retrouver un titre déjà choisi : un autre membre sur Apple Music.
+// Sa réponse est contrôlée, et ne change que ce qu'entendent les personnes sur Apple Music.
+const appleGuest = (room, preferred) => (appleRemote(room, preferred) ? null : askBrowser([...room.members.values()].find((m) => m.appleSocket)));
+
+function askBrowser(m) {
   if (!m) return null;
   return (query) => new Promise((done, fail) => {
     const id = nextLookup++;
@@ -288,7 +294,7 @@ async function complete(room, t, session = added.get(t)?.session) {
     if (s === 'spotify' && !account) continue;
     let found = false;
     try {
-      found = await resolve(t, s, account, appleRemote(room, by));
+      found = await resolve(t, s, account, appleRemote(room, by), appleGuest(room, by));
     } catch (e) {
       // Panne passagère : on réessaiera, sauf si elle se répète.
       const memo = added.get(t);

@@ -173,6 +173,25 @@ test('limite de Spotify : partagée par tous les comptes, sans bloquer les comma
   } finally { globalThis.fetch = real; console.warn = warn; }
 });
 
+test('Apple vers Spotify : second essai sur le titre seul quand l’artiste est crédité autrement', async () => {
+  const asked = [];
+  const found = { ...spSong(5), name: 'Bande organisée', artists: [{ name: 'Jul' }, { name: 'SCH' }], duration_ms: 356000 };
+  const account = { request: async (_, path) => { const q = new URLSearchParams(path.split('?')[1]).get('q'); asked.push(q); return { tracks: { items: q === 'bande organisee' ? [found] : [] } }; } };
+  const track = { title: 'Bande organisée (feat. SCH & JUL)', artist: '13 Organisé', durationMs: 356000, apple: { id: '1' } };
+  assert.equal(await resolve(track, 'spotify', account), true);
+  assert.deepEqual(asked, ['bande organisee 13 organise', 'bande organisee']);
+  assert.equal(track.spotify.uri, found.uri);
+});
+test('un navigateur Apple Music qui a répondu suffit : pas de détour par le catalogue public', async () => {
+  const real = globalThis.fetch; globalThis.fetch = async () => { throw new Error('catalogue public interrogé'); };
+  try {
+    const asked = [];
+    const track = { title: 'Titre', artist: 'Artiste', durationMs: 200000, isrc: 'FR1' };
+    assert.equal(await resolve(track, 'apple', null, async (q) => { asked.push(q); return []; }), false);
+    assert.deepEqual(asked, [{ isrc: 'FR1' }, { term: 'titre artiste' }, { term: 'titre' }]);
+  } finally { globalThis.fetch = real; }
+});
+
 // À garder en dernier : il met le catalogue Apple en attente pour une minute.
 test('une panne côté Apple n’est pas un titre absent', async () => {
   const track = () => ({ title: 'Titre', artist: 'Artiste', durationMs: 200000, isrc: 'FR1' });

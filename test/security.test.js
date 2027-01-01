@@ -220,6 +220,28 @@ test('la recherche d’un membre ne passe pas par le navigateur d’un intrus', 
   assert.ok(!r.includes('PIÈGE'));
   p.close(); m.close();
 });
+test('titre absent du catalogue public d’Apple : un invité sur Apple Music le retrouve, sans pouvoir tricher', async () => {
+  const [lina, geo] = [await newCookie(), await newCookie()]; const code = await newRoom(lina); await login(lina, code);
+  const a = await join(lina, code); const b = await join(geo, code);
+  a.send(JSON.stringify({ type: 'service', service: 'spotify' }));
+  b.send(JSON.stringify({ type: 'service', service: 'apple' })); b.send(JSON.stringify({ type: 'apple-player' })); await wait(100);
+  const song = (id, name, ms) => ({ id, attributes: { name, artistName: 'A', durationInMillis: ms, isrc: 'FAUX' } });
+  let answer = [song('66', 'Piège', 60000), song('67', 'Titre', 1000)];
+  b.on('message', (d) => { const x = JSON.parse(d); if (x.type === 'lookup') b.send(JSON.stringify({ type: 'lookup-result', id: x.id, songs: answer })); });
+  const add = async () => {
+    const { tracks: [t] } = await (await get(`/api/search?room=${code}&q=titre`, lina)).json();
+    a.send(JSON.stringify({ type: 'add', key: t.key })); await wait(400);
+    return a.msgs.findLast((m) => m.type === 'added').missing;
+  };
+  assert.deepEqual(await add(), ['Apple Music'], 'autre titre, ou durée absurde : refusé');
+  answer = [song('68', 'Titre', 60400)];
+  assert.deepEqual(await add(), []);
+  a.send(JSON.stringify({ type: 'skip', id: a.msgs.filter((m) => m.type === 'state').at(-1).target.track.id })); await wait(300);
+  const now = a.msgs.filter((m) => m.type === 'state').at(-1).target.track;
+  assert.deepEqual([now.apple.id, now.durationMs, now.isrc ?? null], ['68', 60000, null]);
+  for (const ws of [a, b]) ws.send(JSON.stringify({ type: 'leave' }));
+  await wait(200);
+});
 test('créer des jams en masse n’empêche pas les autres d’en créer', async () => {
   for (let i = 0; i < 60; i++) { const c = await newCookie(); for (let k = 0; k < 4; k++) await fetch(`${BASE}/api/rooms`, { method: 'POST', headers: { cookie: c } }); }
   assert.ok(await newRoom(await newCookie()));
