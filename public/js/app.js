@@ -2,6 +2,7 @@ import { appleCommand } from './apple-command.js';
 import { appleAlbums, appleLibrary, extensionTooOld, fullAppleSong, serverLibrary, shortAppleSong } from './library.js';
 import { createFreeDriver } from './spotify-free.js';
 import { createAppleDriver, extensionCommand, hasExtension, loadMusicKit } from './apple.js';
+import { createWelcome } from './welcome.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -589,6 +590,10 @@ function look(service) {
   try { wanted ? sessionStorage.setItem('jam-look', wanted) : sessionStorage.removeItem('jam-look'); } catch { /* navigation privée */ }
   document.dispatchEvent(new Event('jam-look'));
 }
+function showPage(name) {
+  for (const id of ['home', 'room']) $(id).hidden = id !== name;
+  document.dispatchEvent(new Event('jam-look')); // l'accueil a sa propre couleur de barre
+}
 
 let queueKey = '';
 function render() {
@@ -868,13 +873,14 @@ async function loadConfig() {
   config = await (await fetch('/api/config')).json();
 }
 
+const welcome = createWelcome($('home'));
 function showHome() {
   look(null);
-  $('home-title').textContent = code ? 'Rejoins le jam. Tu écoutes sur :' : 'Crée un jam. Tu écoutes sur :';
-  $('home-lede').textContent = code ? 'Tu es invité à écouter de la musique en direct avec tes amis.' : 'Un jam entre Spotify et Apple Music.';
-  $('join-row').hidden = Boolean(code);
-  $('room').hidden = true;
-  $('home').hidden = false;
+  $('home-title').textContent = code ? 'Rejoins le jam.' : 'Le même son,\nau même moment.';
+  $('home-lede').textContent = code ? 'Choisis où tu écoutes pour retrouver tes amis.' : 'Choisis où tu écoutes pour créer un jam.';
+  Object.assign($('join-row'), { hidden: Boolean(code), open: false });
+  showPage('home');
+  welcome.play();
 }
 
 function goHome(message) {
@@ -898,8 +904,7 @@ function enter(c, service = null) {
   const before = tab.get();
   tab.set({ code, service: service ?? (before.code === code && before.service === 'free' ? 'free' : null), installed: before.installed });
   history.replaceState(null, '', `/j/${code}`);
-  $('home').hidden = true;
-  $('room').hidden = false;
+  showPage('room');
   connect();
 }
 

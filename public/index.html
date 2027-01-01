@@ -16,30 +16,32 @@
   <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"/></svg>
   <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M5.3 18.7l1.5-1.5M17.2 6.8l1.5-1.5"/></svg>
 </button>
-<main id="home" class="home" hidden>
-  <h1>Le même son,<br>au même moment.</h1>
-  <p class="lede" id="home-lede">Un jam entre Spotify et Apple Music.</p>
-  <div class="card stack">
-    <h2 id="home-title">Crée un jam. Tu écoutes sur :</h2>
-    <div class="services">
-      <button class="primary" id="home-apple">Apple Music</button>
-      <button class="primary" id="home-spotify">Spotify Premium</button>
-      <button class="primary" id="home-free">Spotify gratuit</button>
-    </div>
-    <label><span>Ton prénom <small>(facultatif)</small></span>
-      <input id="name" maxlength="24" autocomplete="given-name">
-    </label>
-    <div id="home-help" class="help" hidden></div>
+<main id="home" class="welcome" hidden>
+  <div class="disc">
+    <h1 id="home-title">Le même son, au même moment.</h1>
+    <canvas aria-hidden="true"></canvas>
+    <p id="home-lede">Choisis où tu écoutes pour créer un jam.</p>
   </div>
-  <details id="join-row">
-    <summary>J’ai reçu un code</summary>
-    <div class="join">
-      <label>Code du jam
-        <input id="code" maxlength="11" autocapitalize="characters" autocomplete="off" spellcheck="false">
-      </label>
-      <button id="join">Continuer</button>
-    </div>
-  </details>
+  <div class="side apple" data-service-side="apple">
+    <button id="home-apple">Apple Music</button>
+  </div>
+  <div class="side spotify" data-service-side="spotify">
+    <button id="home-spotify">Spotify Premium</button>
+    <button id="home-free">Spotify gratuit</button>
+  </div>
+  <div class="foot">
+    <div id="home-help" class="help" hidden></div>
+    <input id="name" maxlength="24" autocomplete="given-name" placeholder="Ton prénom (facultatif)" aria-label="Ton prénom (facultatif)">
+    <details id="join-row">
+      <summary>J’ai reçu un code</summary>
+      <div class="join">
+        <label>Code du jam
+          <input id="code" maxlength="11" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        </label>
+        <button id="join">Continuer</button>
+      </div>
+    </details>
+  </div>
 </main>
 
 <div id="room" class="room" hidden>
