@@ -110,12 +110,15 @@ try {
   assert.ok(page.url().startsWith('http://127.0.0.1'), 'localhost redirigé');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/accueil.png`, scale: 'css' });
   // Mode sombre : suit l'appareil, puis le choix de la personne, gardé après rechargement.
+  // Sur la page d'aide : l'accueil est toujours noir, sans ce bouton.
+  await page.goto('http://127.0.0.1:4800/aide-spotify');
   const theme = (t) => page.waitForSelector(`html[data-theme=${t}]`, { timeout: 3000 });
   await theme('light');
   await page.emulateMedia({ colorScheme: 'dark' }); await theme('dark');
   await page.click('#theme'); await theme('light');
   await page.reload(); await theme('light');
   await page.click('#theme'); await page.emulateMedia({ colorScheme: 'light' }); await theme('dark');
+  await page.goto('http://127.0.0.1:4800/');
   await page.fill('#name', 'Geo'); await page.click('#home-apple');
   const code = await until('code', async () => (await page.textContent('#room-code')) || null);
   await page.waitForSelector('#people li:has-text("prêt")');

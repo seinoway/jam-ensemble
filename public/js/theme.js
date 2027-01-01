@@ -16,7 +16,8 @@
   const apply = () => {
     const dark = isDark();
     root.dataset.theme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name=theme-color]').content = (BARS[root.dataset.service] ?? ['#E3ECF8', '#0B1024'])[dark ? 1 : 0];
+    const home = document.getElementById('room')?.hidden; // l'accueil est toujours noir
+    document.querySelector('meta[name=theme-color]').content = home ? '#000000' : (BARS[root.dataset.service] ?? ['#E3ECF8', '#0B1024'])[dark ? 1 : 0];
     const button = document.getElementById('theme');
     if (button) button.ariaLabel = button.title = dark ? 'Passer en mode clair' : 'Passer en mode sombre';
   };
